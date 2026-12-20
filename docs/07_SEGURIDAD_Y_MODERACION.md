@@ -1,8 +1,8 @@
 # Seguridad y moderación de contenido
 
 ## SUPER_ADMIN
-- Email: `herrejose@gmail.com` (semilla en `settings`)
-- Password: `JyM01012023` (hashear con bcrypt al seedear; forzar cambio en 1er login)
+- Email: configurado vía `SUPER_ADMIN_EMAIL` (ej. `admin@kontenido.online`)
+- Password: configurado exclusivamente vía `SUPER_ADMIN_PASSWORD` al inicializar `seed.ts` (hashear con `bcrypt` costo 12; nunca almacenar en repositorio)
 - Panel `/admin`:
   - `/admin/usuarios` (CRUD completo de usuarios, cambio de roles, niveles, VIP, suspensión y **Validación Directa de KYC y Mayoría de Edad**)
   - `/admin/kyc` (revisión de cédulas frente/reverso/selfie con visor modal de alta resolución, zoom y rotación)
