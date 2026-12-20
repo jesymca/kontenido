@@ -19,7 +19,15 @@ import Image from "next/image";
  */
 export default async function Navbar() {
   await ensureKomestibleSchema();
-  const session = await auth();
+  let session = null;
+  try {
+    session = await auth();
+  } catch (err: unknown) {
+    if ((err as { digest?: string })?.digest === "DYNAMIC_SERVER_USAGE") {
+      throw err;
+    }
+    console.error("Error obteniendo sesión en Navbar:", err);
+  }
   const sessionUser = session?.user;
 
   // Obtener usuario sincronizado desde Turso DB, saldo de billetera y membresía VIP

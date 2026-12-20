@@ -5,7 +5,20 @@ import AntiDownloadProtection from "@/components/AntiDownloadProtection";
 import NavigationProgress from "@/components/NavigationProgress";
 import { auth } from "@/auth";
 
-const defaultBaseUrl = process.env.NEXTAUTH_URL || "https://kontenido.online";
+function resolveSafeBaseUrl(): string {
+  const raw = (process.env.NEXTAUTH_URL || process.env.NEXT_PUBLIC_APP_URL || "").trim();
+  if (raw) {
+    try {
+      const normalized = /^https?:\/\//i.test(raw) ? raw : `https://${raw}`;
+      return new URL(normalized).toString();
+    } catch {
+      // Fallback seguro si la variable de entorno está malformada
+    }
+  }
+  return "https://www.kontenido.online";
+}
+
+const defaultBaseUrl = resolveSafeBaseUrl();
 
 export const metadata: Metadata = {
   metadataBase: new URL(defaultBaseUrl),
@@ -113,7 +126,15 @@ export default async function RootLayout({
 }: Readonly<{
   children: React.ReactNode;
 }>) {
-  const session = await auth();
+  let session = null;
+  try {
+    session = await auth();
+  } catch (err: unknown) {
+    if ((err as { digest?: string })?.digest === "DYNAMIC_SERVER_USAGE") {
+      throw err;
+    }
+    console.error("Error obteniendo sesión en RootLayout (verifica AUTH_SECRET/TURSO en este entorno):", err);
+  }
   const isConsumer = session?.user?.role === "CONSUMER";
   const canDownload =
     session?.user?.allowDownload === 1 || session?.user?.role === "SUPER_ADMIN";
