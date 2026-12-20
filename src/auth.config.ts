@@ -15,7 +15,7 @@ export const authConfig = {
   },
   callbacks: {
     // Inyección de información extendida en el JWT (seguro para Edge)
-    async jwt({ token, user, trigger, session }) {
+    async jwt({ token, user }) {
       if (user) {
         token.id = user.id;
         token.username = user.username;
@@ -31,18 +31,7 @@ export const authConfig = {
         token.interestedIn = user.interestedIn;
       }
 
-      if (trigger === "update" && session) {
-        token.role = session.role ?? token.role;
-        token.status = session.status ?? token.status;
-        token.kycStatus = session.kycStatus ?? token.kycStatus;
-        token.level = session.level ?? token.level;
-        token.vipMembershipId = session.vipMembershipId ?? token.vipMembershipId;
-        token.allowDownload = session.allowDownload ?? token.allowDownload;
-        token.country = session.country ?? token.country;
-        token.gender = session.gender ?? token.gender;
-        token.interestedIn = session.interestedIn ?? token.interestedIn;
-      }
-
+      // Nunca aceptar role/status/kycStatus/allowDownload desde payload cliente de trigger === "update"
       return token;
     },
 

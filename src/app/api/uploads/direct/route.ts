@@ -1,5 +1,7 @@
 import { NextResponse } from "next/server";
 import { auth } from "@/auth";
+import { db } from "@/lib/db";
+import { users } from "@/lib/db/schema";
 import {
   BUCKETS,
   isR2Configured,
@@ -12,35 +14,47 @@ import {
   abortMultipartUploadInR2,
 } from "@/lib/r2";
 import { resolveUploadTarget } from "@/lib/r2/uploads";
+import { normalizeSafeMediaKey } from "@/lib/mediaAuth";
+import { eq } from "drizzle-orm";
 
 export const dynamic = "force-dynamic";
 
 const MAX_SINGLE_SLICE_BYTES = 4.2 * 1024 * 1024;
 
-function isAuthorizedUserKey(userId: string, key: string): boolean {
-  return (
-    key.startsWith(`creators/${userId}/`) ||
-    key.startsWith(`komestible/${userId}/`)
-  );
+function isAuthorizedUserKey(userId: string, rawKey: string): string | null {
+  const safe = normalizeSafeMediaKey(rawKey);
+  if (!safe) return null;
+  if (safe.startsWith(`creators/${userId}/`) || safe.startsWith(`komestible/${userId}/`)) {
+    return safe;
+  }
+  return null;
 }
 
-function resolveAllowedBucket(rawBucket?: string | null): string {
-  if (rawBucket === BUCKETS.PRIVATE) return BUCKETS.PRIVATE;
-  return BUCKETS.MEDIA;
+function resolveValidatedBucket(userId: string, key: string, rawBucket?: string | null): string | null {
+  const isKycKey = key.startsWith(`creators/${userId}/kyc/`);
+  const expectedBucket = isKycKey ? BUCKETS.PRIVATE : BUCKETS.MEDIA;
+  if (rawBucket && rawBucket !== expectedBucket) {
+    return null;
+  }
+  return expectedBucket;
 }
 
 /**
- * Endpoint same-origin para subir archivos a Cloudflare R2 desde el servidor:
- * - action="single" (o FormData): sube archivos <= 2.5 MiB en una sola petición binaria.
- * - action="init" / "chunk" / "complete": sube archivos pesados (> 2.5 MiB hasta 500 MB)
- *   en fragmentos binarios de 2.5 MiB ensamblando partes Multipart de 5 MiB en R2,
- *   evitando el límite de 4.5 MB por petición de Vercel y cualquier bloqueo CORS.
+ * Endpoint same-origin para subir archivos a Cloudflare R2 desde el servidor.
  */
 export async function POST(req: Request) {
   try {
     const session = await auth();
-    if (!session?.user) {
+    if (!session?.user?.id) {
       return NextResponse.json({ error: "No autorizado" }, { status: 401 });
+    }
+
+    const dbUser = await db.query.users.findFirst({
+      where: eq(users.id, session.user.id),
+      columns: { id: true, status: true },
+    });
+    if (!dbUser || dbUser.status === "SUSPENDED") {
+      return NextResponse.json({ error: "Cuenta no autorizada o suspendida." }, { status: 403 });
     }
 
     if (!isR2Configured()) {
@@ -50,7 +64,7 @@ export async function POST(req: Request) {
       );
     }
 
-    const userId = session.user.id;
+    const userId = dbUser.id;
     const action = (req.headers.get("x-upload-action") || "single").toLowerCase();
 
     if (action === "init") {
@@ -81,17 +95,29 @@ export async function POST(req: Request) {
 
     if (action === "chunk") {
       const uploadId = (req.headers.get("x-upload-id") || "").trim();
-      const key = decodeURIComponent(req.headers.get("x-upload-key") || "");
-      const bucket = resolveAllowedBucket(req.headers.get("x-upload-bucket"));
+      const rawKeyHeader = req.headers.get("x-upload-key") || "";
+      const key = isAuthorizedUserKey(userId, rawKeyHeader);
       const partNumber = parseInt(req.headers.get("x-upload-part-number") || "1", 10);
       const subIndex = parseInt(req.headers.get("x-upload-sub-index") || "0", 10);
       const isLastSlice = req.headers.get("x-upload-is-last-slice") === "1";
 
-      if (!uploadId || !key || !isAuthorizedUserKey(userId, key) || partNumber < 1) {
+      if (
+        !uploadId ||
+        !key ||
+        !Number.isInteger(partNumber) ||
+        partNumber < 1 ||
+        partNumber > 10000 ||
+        (subIndex !== 0 && subIndex !== 1)
+      ) {
         return NextResponse.json(
           { error: "Parámetros de fragmento inválidos o no autorizados." },
           { status: 400 }
         );
+      }
+
+      const bucket = resolveValidatedBucket(userId, key, req.headers.get("x-upload-bucket"));
+      if (!bucket) {
+        return NextResponse.json({ error: "Bucket de destino no autorizado." }, { status: 403 });
       }
 
       const arrayBuffer = await req.arrayBuffer();
@@ -127,15 +153,27 @@ export async function POST(req: Request) {
     if (action === "complete") {
       const body = await req.json();
       const uploadId = (body?.uploadId || "").trim();
-      const key = (body?.key || "").trim();
-      const bucket = resolveAllowedBucket(body?.bucket);
-      const parts = Array.isArray(body?.parts) ? body.parts : [];
+      const key = isAuthorizedUserKey(userId, (body?.key || "").trim());
+      const parts = Array.isArray(body?.parts)
+        ? body.parts.filter(
+            (p: any) =>
+              p &&
+              typeof p.ETag === "string" &&
+              Number.isInteger(p.PartNumber) &&
+              p.PartNumber >= 1
+          )
+        : [];
 
-      if (!uploadId || !key || !isAuthorizedUserKey(userId, key) || parts.length === 0) {
+      if (!uploadId || !key || parts.length === 0) {
         return NextResponse.json(
           { error: "Datos incompletos para finalizar la subida." },
           { status: 400 }
         );
+      }
+
+      const bucket = resolveValidatedBucket(userId, key, body?.bucket);
+      if (!bucket) {
+        return NextResponse.json({ error: "Bucket de destino no autorizado." }, { status: 403 });
       }
 
       await completeMultipartUploadInR2(bucket, key, uploadId, parts);
@@ -152,15 +190,17 @@ export async function POST(req: Request) {
     if (action === "abort") {
       const body = await req.json().catch(() => ({}));
       const uploadId = (body?.uploadId || "").trim();
-      const key = (body?.key || "").trim();
-      const bucket = resolveAllowedBucket(body?.bucket);
-      if (uploadId && key && isAuthorizedUserKey(userId, key)) {
-        await abortMultipartUploadInR2(bucket, key, uploadId);
+      const key = isAuthorizedUserKey(userId, (body?.key || "").trim());
+      if (uploadId && key) {
+        const bucket = resolveValidatedBucket(userId, key, body?.bucket);
+        if (bucket) {
+          await abortMultipartUploadInR2(bucket, key, uploadId);
+        }
       }
       return NextResponse.json({ success: true });
     }
 
-    // Modo "single": soporta tanto binario crudo con cabeceras como multipart/form-data
+    // Modo "single"
     const reqContentType = (req.headers.get("content-type") || "").toLowerCase();
     let filename = "";
     let fileMime = "";
@@ -220,7 +260,7 @@ export async function POST(req: Request) {
   } catch (err: any) {
     console.error("Error en subida a R2 desde servidor:", err);
     return NextResponse.json(
-      { error: err?.message || "Error subiendo archivo al almacenamiento." },
+      { error: "Error subiendo archivo al almacenamiento." },
       { status: 500 }
     );
   }

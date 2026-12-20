@@ -1,8 +1,9 @@
-import { db } from "@/lib/db";
 import { posts, mediaAssets } from "@/lib/db/schema";
 import { revalidatePath } from "next/cache";
 import { validateNoExternalContact } from "@/lib/contentFilter";
 import { resolveCreatorTarget } from "@/lib/creatorTarget";
+import { runAtomicTx, roundKoin } from "@/lib/ledger";
+import { normalizeSafeMediaKey, isForbiddenPrivateKey } from "@/lib/mediaAuth";
 
 export interface PostMediaInput {
   originalKey: string;
@@ -27,8 +28,17 @@ interface SessionUser {
   role: string;
 }
 
+function isAllowedPostMediaKey(key: string, creatorId: string, actorId: string): boolean {
+  const safeKey = normalizeSafeMediaKey(key);
+  if (!safeKey || isForbiddenPrivateKey(safeKey)) return false;
+  return (
+    safeKey.startsWith(`creators/${creatorId}/posts/`) ||
+    safeKey.startsWith(`creators/${actorId}/posts/`)
+  );
+}
+
 /**
- * Crea una publicación con sus archivos multimedia asociados en Turso DB.
+ * Crea una publicación con sus archivos multimedia asociados en Turso DB de forma atómica.
  * Compartida entre la Server Action (createPostAction) y el endpoint fallback (/api/posts).
  */
 export async function createPostForCreator(
@@ -43,16 +53,27 @@ export async function createPostForCreator(
   const userId = target.creatorId;
   const title = (input.title || "").trim();
   const description = (input.description || "").trim();
-  const priceKoin =
+
+  const rawPrice =
     typeof input.priceKoin === "number"
       ? input.priceKoin
-      : parseFloat(input.priceKoin || "0") || 0.0;
+      : parseFloat(String(input.priceKoin ?? "0").trim() || "0");
+
+  if (!Number.isFinite(rawPrice) || rawPrice < 0 || rawPrice > 100_000) {
+    return { error: "El precio del post debe ser un número válido mayor o igual a 0 KOIN." };
+  }
+
   const isPublicTeaser =
     input.isPublicTeaser === true ||
     input.isPublicTeaser === 1 ||
     input.isPublicTeaser === "1"
       ? 1
       : 0;
+
+  let priceKoin = isPublicTeaser === 1 ? 0 : roundKoin(rawPrice);
+  if (priceKoin > 0 && priceKoin < 0.1) {
+    return { error: "El precio PPV de una publicación debe ser de al menos 0.10 KOIN." };
+  }
 
   if (!title) {
     return { error: "El título de la publicación es obligatorio." };
@@ -82,42 +103,62 @@ export async function createPostForCreator(
     items = input.mediaItems;
   }
 
+  const sanitizedItems: Array<PostMediaInput & { safeOriginalKey: string; safePreviewKey: string }> = [];
+  for (const item of items) {
+    if (!item?.originalKey) continue;
+    const safeOriginalKey = normalizeSafeMediaKey(item.originalKey);
+    if (!safeOriginalKey || !isAllowedPostMediaKey(safeOriginalKey, userId, sessionUser.id)) {
+      return { error: "Clave de archivo multimedia no autorizada para esta publicación." };
+    }
+    const rawPreview = item.previewKey || safeOriginalKey;
+    const safePreviewKey = normalizeSafeMediaKey(rawPreview);
+    if (!safePreviewKey || !isAllowedPostMediaKey(safePreviewKey, userId, sessionUser.id)) {
+      return { error: "Clave de vista previa multimedia no autorizada." };
+    }
+    sanitizedItems.push({ ...item, safeOriginalKey, safePreviewKey });
+  }
+
   const now = new Date().toISOString();
   const postId = crypto.randomUUID();
+  const postStatus: "APPROVED" | "PENDING_REVIEW" =
+    target.creatorKycStatus === "APPROVED" || target.actorRole === "SUPER_ADMIN"
+      ? "APPROVED"
+      : "PENDING_REVIEW";
 
-  await db.insert(posts).values({
-    id: postId,
-    creatorId: userId,
-    title,
-    description,
-    priceKoin,
-    isPackageItem: 0,
-    isPublicTeaser,
-    status: "APPROVED",
-    isDeleted: 0,
-    createdAt: now,
-    updatedAt: now,
-  });
-
-  for (let i = 0; i < items.length; i++) {
-    const item = items[i];
-    if (!item?.originalKey) continue;
-    await db.insert(mediaAssets).values({
-      id: crypto.randomUUID(),
-      postId,
+  await runAtomicTx(async (tx) => {
+    await tx.insert(posts).values({
+      id: postId,
       creatorId: userId,
-      type: item.type === "VIDEO" ? "VIDEO" : "IMAGE",
-      originalKey: item.originalKey,
-      previewKey: item.previewKey || item.originalKey,
-      backupKey: `backups/${userId}/${item.originalKey.replace(/\//g, "_")}`,
-      mimeType: item.mimeType || (item.type === "VIDEO" ? "video/mp4" : "image/jpeg"),
-      sizeBytes: item.sizeBytes || 0,
-      sortOrder: i,
-      moderationStatus: "OK",
+      title,
+      description,
+      priceKoin,
+      isPackageItem: 0,
+      isPublicTeaser,
+      status: postStatus,
       isDeleted: 0,
       createdAt: now,
+      updatedAt: now,
     });
-  }
+
+    for (let i = 0; i < sanitizedItems.length; i++) {
+      const item = sanitizedItems[i];
+      await tx.insert(mediaAssets).values({
+        id: crypto.randomUUID(),
+        postId,
+        creatorId: userId,
+        type: item.type === "VIDEO" ? "VIDEO" : "IMAGE",
+        originalKey: item.safeOriginalKey,
+        previewKey: item.safePreviewKey,
+        backupKey: `backups/${userId}/${item.safeOriginalKey.replace(/\//g, "_")}`,
+        mimeType: item.mimeType || (item.type === "VIDEO" ? "video/mp4" : "image/jpeg"),
+        sizeBytes: Math.max(0, Math.floor(Number(item.sizeBytes) || 0)),
+        sortOrder: i,
+        moderationStatus: postStatus === "APPROVED" ? "OK" : "PENDING",
+        isDeleted: 0,
+        createdAt: now,
+      });
+    }
+  });
 
   revalidatePath(`/${target.username}`);
   revalidatePath("/panel");

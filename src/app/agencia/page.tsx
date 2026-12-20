@@ -38,6 +38,10 @@ export default async function AgenciaPage({ searchParams }: PageProps) {
   const effectiveRole = dbUser?.role || session.user.role;
   const isSuperAdmin = effectiveRole === "SUPER_ADMIN";
 
+  if (!isSuperAdmin && effectiveRole !== "AGENCY") {
+    redirect(effectiveRole === "CREATOR" ? "/panel" : "/cuenta");
+  }
+
   let agency: typeof agencies.$inferSelect | undefined = undefined;
   let allAgenciesForAdmin: Array<typeof agencies.$inferSelect> = [];
 

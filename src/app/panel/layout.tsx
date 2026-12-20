@@ -1,7 +1,7 @@
 import { auth } from "@/auth";
 import { db } from "@/lib/db";
 import { users, profiles } from "@/lib/db/schema";
-import { eq, or } from "drizzle-orm";
+import { eq } from "drizzle-orm";
 import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import Link from "next/link";
@@ -45,16 +45,12 @@ export default async function PanelLayout({
     if (!currentSession?.user) return;
 
     const now = new Date().toISOString();
-    const targetEmail = currentSession.user.email?.toLowerCase().trim();
-    const targetUser = targetEmail
-      ? await db.query.users.findFirst({
-          where: or(eq(users.id, currentSession.user.id), eq(users.email, targetEmail)),
-        })
-      : await db.query.users.findFirst({
-          where: eq(users.id, currentSession.user.id),
-        });
+    const targetUser = await db.query.users.findFirst({
+      where: eq(users.id, currentSession.user.id),
+    });
 
-    if (!targetUser) return;
+    if (!targetUser || targetUser.status === "SUSPENDED") return;
+    if (targetUser.role === "AGENCY" || targetUser.role === "SUPER_ADMIN") return;
 
     const existingProfile = await db.query.profiles.findFirst({
       where: eq(profiles.userId, targetUser.id),

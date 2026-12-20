@@ -9,36 +9,55 @@ interface SessionUser {
 }
 
 /**
- * Resuelve el ID y username de la creadora objetivo.
+ * Resuelve el ID y username de la creadora objetivo validando estado y rol actual en BD.
  * Permite que:
- * - Una CREATOR o SUPER_ADMIN opere sobre su propio perfil.
- * - Una AGENCY (o SUPER_ADMIN) opere sobre cualquier perfil de creadora afiliado a su agencia
- *   sin duplicar acciones ni lógica de negocio.
+ * - Una CREATOR o SUPER_ADMIN activa opere sobre su propio perfil.
+ * - Una AGENCY activa (o SUPER_ADMIN) opere sobre cualquier perfil de creadora afiliado (ACCEPTED) y no suspendido.
  */
 export async function resolveCreatorTarget(
   sessionUser: SessionUser,
   managedCreatorId?: string | null
 ): Promise<
-  | { ok: true; creatorId: string; username: string; isAgencyManaged: boolean }
+  | {
+      ok: true;
+      creatorId: string;
+      username: string;
+      isAgencyManaged: boolean;
+      creatorKycStatus: string;
+      actorRole: string;
+    }
   | { ok: false; error: string }
 > {
+  const actor = await db.query.users.findFirst({
+    where: eq(users.id, sessionUser.id),
+  });
+
+  if (!actor) {
+    return { ok: false, error: "Usuario no encontrado." };
+  }
+  if (actor.status === "SUSPENDED") {
+    return { ok: false, error: "Tu cuenta está suspendida." };
+  }
+
   const targetId = managedCreatorId?.trim();
 
   // Caso 1: La creadora (o admin) opera sobre su propio perfil
-  if (!targetId || targetId === sessionUser.id) {
-    if (sessionUser.role !== "CREATOR" && sessionUser.role !== "SUPER_ADMIN") {
+  if (!targetId || targetId === actor.id) {
+    if (actor.role !== "CREATOR" && actor.role !== "SUPER_ADMIN") {
       return { ok: false, error: "No autorizado" };
     }
     return {
       ok: true,
-      creatorId: sessionUser.id,
-      username: sessionUser.username,
+      creatorId: actor.id,
+      username: actor.username,
       isAgencyManaged: false,
+      creatorKycStatus: actor.kycStatus,
+      actorRole: actor.role,
     };
   }
 
   // Caso 2: SUPER_ADMIN gestionando cualquier creadora
-  if (sessionUser.role === "SUPER_ADMIN") {
+  if (actor.role === "SUPER_ADMIN") {
     const targetUser = await db.query.users.findFirst({
       where: eq(users.id, targetId),
     });
@@ -48,16 +67,21 @@ export async function resolveCreatorTarget(
       creatorId: targetUser.id,
       username: targetUser.username,
       isAgencyManaged: true,
+      creatorKycStatus: targetUser.kycStatus,
+      actorRole: actor.role,
     };
   }
 
-  // Caso 3: AGENCY gestionando un perfil afiliado a su agencia
-  if (sessionUser.role === "AGENCY") {
+  // Caso 3: AGENCY activa gestionando un perfil afiliado a su agencia
+  if (actor.role === "AGENCY") {
     const agency = await db.query.agencies.findFirst({
-      where: eq(agencies.ownerUserId, sessionUser.id),
+      where: and(
+        eq(agencies.ownerUserId, actor.id),
+        eq(agencies.status, "ACTIVE")
+      ),
     });
     if (!agency) {
-      return { ok: false, error: "No se encontró una agencia asociada a tu cuenta." };
+      return { ok: false, error: "No se encontró una agencia activa asociada a tu cuenta." };
     }
 
     const link = await db.query.agencyCreators.findFirst({
@@ -75,8 +99,8 @@ export async function resolveCreatorTarget(
     const targetUser = await db.query.users.findFirst({
       where: eq(users.id, targetId),
     });
-    if (!targetUser) {
-      return { ok: false, error: "Perfil de creadora no encontrado." };
+    if (!targetUser || targetUser.status === "SUSPENDED") {
+      return { ok: false, error: "Perfil de creadora no encontrado o suspendido." };
     }
 
     return {
@@ -84,6 +108,8 @@ export async function resolveCreatorTarget(
       creatorId: targetUser.id,
       username: targetUser.username,
       isAgencyManaged: true,
+      creatorKycStatus: targetUser.kycStatus,
+      actorRole: actor.role,
     };
   }
 

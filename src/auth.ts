@@ -89,7 +89,7 @@ const nextAuthResult = NextAuth({
           Google({
             clientId: process.env.GOOGLE_CLIENT_ID,
             clientSecret: process.env.GOOGLE_CLIENT_SECRET,
-            allowDangerousEmailAccountLinking: true,
+            allowDangerousEmailAccountLinking: false,
           }),
         ]
       : []),
@@ -98,13 +98,20 @@ const nextAuthResult = NextAuth({
     ...authConfig.callbacks,
 
     // Manejo de registro automático al iniciar con Google
-    async signIn({ user, account }) {
+    async signIn({ user, account, profile }) {
       await ensureKomestibleSchema();
       if (account?.provider === "google" && user.email) {
+        const googleProfile = profile as { email_verified?: boolean } | undefined;
+        if (googleProfile && googleProfile.email_verified !== true) {
+          return false;
+        }
         const email = user.email.toLowerCase().trim();
         const existing = await db.query.users.findFirst({
           where: eq(users.email, email),
         });
+        if (existing && existing.role === "SUPER_ADMIN" && existing.passwordHash) {
+          return false;
+        }
 
         const cookieStore = await cookies();
         const intendedRoleCookie = cookieStore.get("intended_role")?.value;
@@ -267,7 +274,7 @@ const nextAuthResult = NextAuth({
     },
 
     // Sincronización optimizada del JWT con la base de datos Turso (evita consultas redundantes en cada clic)
-    async jwt({ token, user, trigger, session }) {
+    async jwt({ token, user, trigger }) {
       const nowMs = Date.now();
 
       if (user) {
@@ -287,18 +294,6 @@ const nextAuthResult = NextAuth({
         return token;
       }
 
-      if (trigger === "update" && session) {
-        token.role = session.role ?? token.role;
-        token.status = session.status ?? token.status;
-        token.kycStatus = session.kycStatus ?? token.kycStatus;
-        token.level = session.level ?? token.level;
-        token.vipMembershipId = session.vipMembershipId ?? token.vipMembershipId;
-        token.allowDownload = session.allowDownload ?? token.allowDownload;
-        token.country = session.country ?? token.country;
-        token.gender = session.gender ?? token.gender;
-        token.interestedIn = session.interestedIn ?? token.interestedIn;
-      }
-
       const lastSynced = typeof token.syncedAt === "number" ? token.syncedAt : 0;
       const shouldSyncDb = trigger === "update" || nowMs - lastSynced > JWT_DB_SYNC_TTL_MS;
 
@@ -308,15 +303,13 @@ const nextAuthResult = NextAuth({
           const emailLookup = typeof token.email === "string" ? token.email.toLowerCase().trim() : null;
           const idLookup = typeof token.id === "string" ? token.id : null;
 
-          const dbUser = emailLookup
-            ? await db.query.users.findFirst({
-                where: idLookup
-                  ? or(eq(users.id, idLookup), eq(users.email, emailLookup))
-                  : eq(users.email, emailLookup),
-              })
-            : idLookup
+          const dbUser = idLookup
             ? await db.query.users.findFirst({
                 where: eq(users.id, idLookup),
+              })
+            : emailLookup
+            ? await db.query.users.findFirst({
+                where: eq(users.email, emailLookup),
               })
             : null;
 

@@ -4,21 +4,17 @@ import { auth } from "@/auth";
 import { db } from "@/lib/db";
 import {
   users,
-  wallets,
-  walletTransactions,
   userLevels,
   vipMemberships,
   kycDocuments,
   posts,
   mediaAssets,
   settings,
-  payouts,
   paymentMethods,
   auditLog,
   agencies,
 } from "@/lib/db/schema";
-import { eq, sql } from "drizzle-orm";
-import { calculateUserLevel } from "@/lib/utils";
+import { eq } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import {
   sendAccountApprovedEmail,
@@ -26,107 +22,70 @@ import {
   sendPayoutApprovedEmail,
   formatPaymentMethodLabel,
 } from "@/lib/email";
+import {
+  confirmTopup,
+  rejectTopup,
+  processPayout,
+  rejectPayout,
+  roundKoin,
+} from "@/lib/ledger";
 
 /**
- * Middleware interno para verificar privilegios de SUPER_ADMIN
+ * Middleware interno para verificar privilegios activos de SUPER_ADMIN directamente contra Turso DB.
  */
 async function requireSuperAdmin() {
   const session = await auth();
   if (!session?.user || session.user.role !== "SUPER_ADMIN") {
     throw new Error("Acceso denegado: Se requieren permisos de SUPER_ADMIN.");
   }
-  return session.user;
+  const dbAdmin = await db.query.users.findFirst({
+    where: eq(users.id, session.user.id),
+  });
+  if (!dbAdmin || dbAdmin.role !== "SUPER_ADMIN" || dbAdmin.status !== "ACTIVE") {
+    throw new Error("Acceso denegado: Tu cuenta administrativa no está activa.");
+  }
+  return dbAdmin;
 }
 
 /**
- * Confirmar recarga USDT (Acredita saldo KOIN y recalcula el nivel 0 a 100 del usuario)
+ * Confirmar recarga USDT de forma atómica (Acredita saldo KOIN y recalcula nivel 0 a 100)
  */
 export async function confirmTopupAction(txId: string) {
   const admin = await requireSuperAdmin();
 
-  const tx = await db.query.walletTransactions.findFirst({
-    where: eq(walletTransactions.id, txId),
+  const result = await confirmTopup({
+    txId,
+    adminId: admin.id,
   });
 
-  if (!tx || tx.status !== "PENDING") {
-    return { error: "Transacción no encontrada o ya procesada." };
+  if ("error" in result) {
+    return { error: result.error };
   }
-
-  const now = new Date().toISOString();
-  const amountUsdt = tx.amountUsdt || tx.amountKoin;
-
-  // 1. Acreditar saldo KOIN y sumar al total invertido en USD
-  await db
-    .update(wallets)
-    .set({
-      balanceKoin: sql`${wallets.balanceKoin} + ${tx.amountKoin}`,
-      totalSpentUsd: sql`${wallets.totalSpentUsd} + ${amountUsdt}`,
-      updatedAt: now,
-    })
-    .where(eq(wallets.userId, tx.userId));
-
-  // 2. Obtener nuevo total invertido para recalcular el nivel (0 al 100)
-  const updatedWallet = await db.query.wallets.findFirst({
-    where: eq(wallets.userId, tx.userId),
-  });
-
-  const newTotalSpent = updatedWallet?.totalSpentUsd || 0;
-  const newLevel = calculateUserLevel(newTotalSpent);
-
-  // Actualizar nivel de usuario
-  await db
-    .update(users)
-    .set({
-      level: newLevel,
-      updatedAt: now,
-    })
-    .where(eq(users.id, tx.userId));
-
-  // 3. Marcar transacción como CONFIRMED
-  await db
-    .update(walletTransactions)
-    .set({
-      status: "CONFIRMED",
-      validatedBy: admin.id,
-      confirmedAt: now,
-    })
-    .where(eq(walletTransactions.id, txId));
-
-  // 4. Registrar auditoría
-  await db.insert(auditLog).values({
-    id: crypto.randomUUID(),
-    actorId: admin.id,
-    action: "TOPUP_CONFIRMED",
-    entity: "wallet_transactions",
-    entityId: txId,
-    meta: JSON.stringify({ userId: tx.userId, amountKoin: tx.amountKoin, newLevel }),
-    ipAddress: "127.0.0.1",
-    createdAt: now,
-  });
 
   revalidatePath("/admin/recargas");
   revalidatePath("/admin/usuarios");
+  revalidatePath("/cuenta");
   return { success: true };
 }
 
 /**
- * Rechazar recarga USDT
+ * Rechazar recarga USDT de forma atómica (solo PENDING -> REJECTED)
  */
 export async function rejectTopupAction(txId: string, notes: string) {
   const admin = await requireSuperAdmin();
-  const now = new Date().toISOString();
 
-  await db
-    .update(walletTransactions)
-    .set({
-      status: "REJECTED",
-      notes: notes || "Comprobante inválido o fondos no recibidos.",
-      validatedBy: admin.id,
-      confirmedAt: now,
-    })
-    .where(eq(walletTransactions.id, txId));
+  const result = await rejectTopup({
+    txId,
+    adminId: admin.id,
+    notes,
+  });
+
+  if ("error" in result) {
+    return { error: result.error };
+  }
 
   revalidatePath("/admin/recargas");
+  revalidatePath("/cuenta");
   return { success: true };
 }
 
@@ -155,6 +114,9 @@ export async function updateAdminUserAction(formData: FormData): Promise<{ succe
     const prevUser = await db.query.users.findFirst({
       where: eq(users.id, userId),
     });
+    if (!prevUser) {
+      return { error: "Usuario no encontrado." };
+    }
 
     const finalStatus = kycStatus === "APPROVED" && status === "PENDING" ? "ACTIVE" : status;
     const updatePayload: any = {
@@ -185,19 +147,18 @@ export async function updateAdminUserAction(formData: FormData): Promise<{ succe
       .set(updatePayload)
       .where(eq(users.id, userId));
 
-    // Si el rol es AGENCY, garantizar que exista registro en la tabla `agencies`
     if (role === "AGENCY") {
       const existingAgency = await db.query.agencies.findFirst({
         where: eq(agencies.ownerUserId, userId),
       });
       if (!existingAgency) {
-        const agencyName = prevUser?.username ? `Agencia ${prevUser.username}` : "Nueva Agencia";
+        const agencyName = prevUser.username ? `Agencia ${prevUser.username}` : "Nueva Agencia";
         await db.insert(agencies).values({
           id: crypto.randomUUID(),
           ownerUserId: userId,
           name: agencyName,
-          description: `Agencia oficial de talentos administrada por @${prevUser?.username || "agencia"}.`,
-          badgeText: prevUser?.username ? `${prevUser.username.toUpperCase()} VIP` : "AGENCIA VIP",
+          description: `Agencia oficial de talentos administrada por @${prevUser.username || "agencia"}.`,
+          badgeText: prevUser.username ? `${prevUser.username.toUpperCase()} VIP` : "AGENCIA VIP",
           badgeColor: "from-indigo-500 via-purple-500 to-rose-500",
           showBadge: 1,
           commissionPct: 10.0,
@@ -207,7 +168,6 @@ export async function updateAdminUserAction(formData: FormData): Promise<{ succe
       }
     }
 
-    // Si el SUPER_ADMIN valida directamente la identidad y mayoría de edad como APPROVED:
     if (kycStatus === "APPROVED") {
       const existingDocs = await db.query.kycDocuments.findMany({
         where: eq(kycDocuments.userId, userId),
@@ -225,7 +185,6 @@ export async function updateAdminUserAction(formData: FormData): Promise<{ succe
           })
           .where(eq(kycDocuments.userId, userId));
       } else {
-        // Crear registro oficial de validación directa si no había documento previo
         await db.insert(kycDocuments).values({
           id: crypto.randomUUID(),
           userId,
@@ -243,7 +202,6 @@ export async function updateAdminUserAction(formData: FormData): Promise<{ succe
         });
       }
 
-      // Registrar auditoría de validación directa
       await db.insert(auditLog).values({
         id: crypto.randomUUID(),
         actorId: admin.id,
@@ -271,12 +229,11 @@ export async function updateAdminUserAction(formData: FormData): Promise<{ succe
         .where(eq(kycDocuments.userId, userId));
     }
 
-    // Notificar por correo si el estatus del usuario cambió a APROBADO / ACTIVO
-    const kycBecameApproved = kycStatus === "APPROVED" && prevUser?.kycStatus !== "APPROVED";
-    const accountBecameActive = finalStatus === "ACTIVE" && prevUser?.status !== "ACTIVE";
-    const kycBecameRejected = kycStatus === "REJECTED" && prevUser?.kycStatus !== "REJECTED";
+    const kycBecameApproved = kycStatus === "APPROVED" && prevUser.kycStatus !== "APPROVED";
+    const accountBecameActive = finalStatus === "ACTIVE" && prevUser.status !== "ACTIVE";
+    const kycBecameRejected = kycStatus === "REJECTED" && prevUser.kycStatus !== "REJECTED";
 
-    if (prevUser?.email && (kycBecameApproved || accountBecameActive)) {
+    if (prevUser.email && (kycBecameApproved || accountBecameActive)) {
       await sendAccountApprovedEmail({
         to: prevUser.email,
         username: prevUser.username,
@@ -285,7 +242,7 @@ export async function updateAdminUserAction(formData: FormData): Promise<{ succe
           ? "Tu validación de identidad y mayoría de edad (+18) fue aprobada por el administrador y tu cuenta ya está activa."
           : "Tu acceso a la plataforma KONTENIDO ha sido aprobado y activado por el administrador.",
       }).catch((err) => console.error("Aviso correo aprobación en editor admin:", err));
-    } else if (prevUser?.email && kycBecameRejected) {
+    } else if (prevUser.email && kycBecameRejected) {
       await sendAccountRejectedEmail({
         to: prevUser.email,
         username: prevUser.username,
@@ -437,6 +394,17 @@ export async function toggleUserSuspensionAction(userId: string, reason?: string
     })
     .where(eq(users.id, userId));
 
+  await db.insert(auditLog).values({
+    id: crypto.randomUUID(),
+    actorId: admin.id,
+    action: newStatus === "SUSPENDED" ? "USER_SUSPENDED" : "USER_REACTIVATED",
+    entity: "users",
+    entityId: userId,
+    meta: JSON.stringify({ newStatus, reason: suspensionReason }),
+    ipAddress: "127.0.0.1",
+    createdAt: now,
+  });
+
   if (newStatus === "ACTIVE" && target.email) {
     await sendAccountApprovedEmail({
       to: target.email,
@@ -512,11 +480,20 @@ export async function saveVipMembershipAction(formData: FormData): Promise<{ suc
     const slug = (formData.get("slug") as string)?.trim().toLowerCase();
     const badgeText = (formData.get("badgeText") as string)?.trim().toUpperCase();
     const badgeColor = (formData.get("badgeColor") as string)?.trim() || "from-amber-400 to-amber-600";
-    const priceKoin = parseFloat(formData.get("priceKoin") as string) || 20.0;
-    const durationDays = parseInt(formData.get("durationDays") as string) || 30;
+    const parsedPrice = parseFloat(formData.get("priceKoin") as string);
+    const parsedDuration = parseInt(formData.get("durationDays") as string, 10) || 30;
     const allowDownload = formData.get("allowDownload") === "1" ? 1 : 0;
     const description = (formData.get("description") as string)?.trim();
     const isActive = formData.get("isActive") === "1" ? 1 : 0;
+
+    if (!name || !slug || !badgeText) {
+      return { error: "Nombre, slug y texto de badge son obligatorios." };
+    }
+    if (!Number.isFinite(parsedPrice) || parsedPrice <= 0 || parsedPrice > 1_000_000) {
+      return { error: "El precio en KOIN debe ser mayor a 0." };
+    }
+    const priceKoin = roundKoin(parsedPrice);
+    const durationDays = Math.max(1, Math.min(3650, parsedDuration));
 
     const now = new Date().toISOString();
 
@@ -594,7 +571,6 @@ export async function reviewKycAction(kycDocId: string, status: "APPROVED" | "RE
     })
     .where(eq(kycDocuments.id, kycDocId));
 
-  // Si se aprueba, activar cuenta del creador y estado KYC
   const targetUser = await db.query.users.findFirst({
     where: eq(users.id, doc.userId),
   });
@@ -756,7 +732,6 @@ export async function moderatePostAction(
 
 /**
  * Actualizar configuraciones globales de la plataforma (CRUD SUPER_ADMIN)
- * Incluye comisiones escalonadas (Tier 1: 20%, Tier 2: 15%, Tier 3: 10%)
  */
 export async function updatePlatformSettingsAction(formData: FormData) {
   await requireSuperAdmin();
@@ -810,55 +785,34 @@ export async function updatePlatformSettingsAction(formData: FormData) {
 }
 
 /**
- * Procesar corte semanal / solicitud de retiro de pago a Creadora (Marcar PAID)
- * Registra obligatoriamente el Número de Transferencia / Referencia Bancaria
- * para que quede visible de inmediato en el panel de la creadora.
+ * Procesar corte semanal / solicitud de retiro de pago a Creadora (PENDING/PROCESSING -> PAID)
+ * Transición atómica con registro obligatorio en auditLog.
  */
 export async function processPayoutAction(formData: FormData) {
   const admin = await requireSuperAdmin();
 
-  const payoutId = formData.get("payoutId") as string;
-  const paymentMethodId = formData.get("paymentMethodId") as string;
-  const transactionRef = (formData.get("transactionRef") as string)?.trim();
-  const proofKey = (formData.get("proofKey") as string)?.trim() || "proof_confirmed";
-  const now = new Date().toISOString();
+  const payoutId = (formData.get("payoutId") as string) ?? "";
+  const paymentMethodId = (formData.get("paymentMethodId") as string) ?? "";
+  const transactionRef = (formData.get("transactionRef") as string) ?? "";
+  const proofKey = (formData.get("proofKey") as string) || "proof_confirmed";
 
-  if (!payoutId) {
-    return { error: "Identificador de liquidación inválido." };
-  }
-
-  if (!transactionRef) {
-    return { error: "El número de transferencia o referencia bancaria es obligatorio." };
-  }
-
-  const existingPayout = await db.query.payouts.findFirst({
-    where: eq(payouts.id, payoutId),
+  const result = await processPayout({
+    payoutId,
+    adminId: admin.id,
+    paymentMethodId,
+    transactionRef,
+    proofKey,
   });
 
-  if (!existingPayout) {
-    return { error: "La liquidación no fue encontrada." };
+  if ("error" in result) {
+    return { error: result.error };
   }
 
-  const finalPaymentMethodId = paymentMethodId || existingPayout.paymentMethodId;
-
-  await db
-    .update(payouts)
-    .set({
-      status: "PAID",
-      paymentMethodId: finalPaymentMethodId,
-      paidBy: admin.id,
-      paidAt: now,
-      transactionRef,
-      proofKey,
-    })
-    .where(eq(payouts.id, payoutId));
-
-  // Notificar por correo a la creadora que su retiro fue APROBADO y PAGADO con el número de referencia
   const [creatorUser, methodUsed] = await Promise.all([
-    db.query.users.findFirst({ where: eq(users.id, existingPayout.creatorId) }),
-    finalPaymentMethodId
+    db.query.users.findFirst({ where: eq(users.id, result.payout.creatorId) }),
+    result.finalPaymentMethodId
       ? db.query.paymentMethods.findFirst({
-          where: eq(paymentMethods.id, finalPaymentMethodId),
+          where: eq(paymentMethods.id, result.finalPaymentMethodId),
           with: { bank: true },
         })
       : Promise.resolve(null),
@@ -868,18 +822,41 @@ export async function processPayoutAction(formData: FormData) {
     await sendPayoutApprovedEmail({
       to: creatorUser.email,
       username: creatorUser.username,
-      payoutId: existingPayout.id,
-      netKoin: existingPayout.netKoin,
-      amountVes: existingPayout.amountVes,
-      transactionRef,
+      payoutId: result.payout.id,
+      netKoin: result.payout.netKoin,
+      amountVes: result.payout.amountVes,
+      transactionRef: transactionRef.trim(),
       paymentMethodLabel: formatPaymentMethodLabel(methodUsed),
-      paidAt: now,
+      paidAt: result.paidAt,
     }).catch((err) => console.error("Aviso correo retiro aprobado:", err));
   }
 
   revalidatePath("/admin/payouts");
   revalidatePath("/panel/pagos");
   return { success: true };
+}
+
+/**
+ * Rechazar o marcar como fallida una liquidación de pago (PENDING/PROCESSING -> FAILED),
+ * reembolsando atómicamente el grossKoin a la billetera de la creadora.
+ */
+export async function rejectPayoutAction(payoutId: string, reason?: string) {
+  const admin = await requireSuperAdmin();
+
+  const result = await rejectPayout({
+    payoutId,
+    adminId: admin.id,
+    reason,
+  });
+
+  if ("error" in result) {
+    return { error: result.error };
+  }
+
+  revalidatePath("/admin/payouts");
+  revalidatePath("/panel/pagos");
+  revalidatePath("/cuenta");
+  return { success: true, refundedKoin: result.refundedKoin };
 }
 
 /**
@@ -986,4 +963,3 @@ export async function updateCreatorLevelDirectAction(formData: FormData) {
   revalidatePath("/panel");
   return { success: true };
 }
-

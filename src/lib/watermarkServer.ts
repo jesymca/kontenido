@@ -1,8 +1,8 @@
 import sharp from "sharp";
-import { exec } from "child_process";
+import { execFile } from "child_process";
 import { promisify } from "util";
 
-const execAsync = promisify(exec);
+const execFileAsync = promisify(execFile);
 
 /**
  * Utilidades de servidor para MARCA DE AGUA (Watermark) con la URL oficial de la creadora:
@@ -24,6 +24,14 @@ function escapeXml(input: string): string {
     .replace(/'/g, "&apos;");
 }
 
+function sanitizeWatermarkUsername(username: string): string {
+  const clean = (username || "").replace(/^@/, "").toLowerCase().trim();
+  if (!/^[a-z0-9_]{3,30}$/.test(clean)) {
+    throw new Error("Nombre de usuario inválido para marca de agua.");
+  }
+  return clean;
+}
+
 /**
  * Aplica la MARCA DE AGUA discreta en el borde inferior derecho sobre una imagen (Buffer) usando Sharp.
  * REGLA CRÍTICA: Llama siempre a .rotate() para auto-orientar según EXIF
@@ -34,8 +42,9 @@ export async function signImageBufferWithSharp(
   username: string,
   options: ServerWatermarkOptions = {}
 ): Promise<Buffer> {
+  const cleanUsername = sanitizeWatermarkUsername(username);
   const domain = options.domain || "https://www.kontenido.online";
-  const watermarkText = `${domain}/${username.replace(/^@/, "")}`;
+  const watermarkText = `${domain}/${cleanUsername}`;
   const safeWatermarkText = escapeXml(watermarkText);
   const includeDiagonal = options.includeDiagonal === true;
 
@@ -148,7 +157,7 @@ export async function signImageBufferWithSharp(
 }
 
 /**
- * Aplica MARCA DE AGUA discreta en el borde inferior derecho a un video usando ffmpeg drawtext.
+ * Aplica MARCA DE AGUA discreta en el borde inferior derecho a un video usando execFile (sin shell) + ffmpeg drawtext.
  * Preserva automáticamente la relación de aspecto y orientación vertical (9:16) u horizontal (16:9).
  */
 export async function signVideoWithFfmpeg(
@@ -157,11 +166,26 @@ export async function signVideoWithFfmpeg(
   username: string,
   domain = "https://www.kontenido.online"
 ): Promise<void> {
-  const watermarkText = `${domain}/${username.replace(/^@/, "")}`.replace(/:/g, "\\:");
+  const cleanUsername = sanitizeWatermarkUsername(username);
+  const safeDomain = domain.replace(/[^a-zA-Z0-9.:/-]/g, "");
+  const watermarkText = `${safeDomain}/${cleanUsername}`.replace(/:/g, "\\:");
 
-  // Filtro drawtext compacto en la esquina inferior derecha
   const filter = `drawtext=text='${watermarkText}':x=w-tw-16:y=h-th-16:fontsize=h/36:fontcolor=white@0.88:box=1:boxcolor=black@0.55:boxborderw=8:shadowcolor=black@0.6:shadowx=1:shadowy=1`;
 
-  const cmd = `ffmpeg -y -i "${inputFilePath}" -vf "${filter}" -c:v libx264 -preset fast -crf 23 -c:a copy "${outputFilePath}"`;
-  await execAsync(cmd);
+  await execFileAsync("ffmpeg", [
+    "-y",
+    "-i",
+    inputFilePath,
+    "-vf",
+    filter,
+    "-c:v",
+    "libx264",
+    "-preset",
+    "fast",
+    "-crf",
+    "23",
+    "-c:a",
+    "copy",
+    outputFilePath,
+  ]);
 }

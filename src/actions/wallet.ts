@@ -1,16 +1,8 @@
 "use server";
 
 import { auth } from "@/auth";
-import { db } from "@/lib/db";
-import {
-  wallets,
-  walletTransactions,
-  vipMemberships,
-  users,
-  auditLog,
-} from "@/lib/db/schema";
-import { eq, sql } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
+import { submitTopup, buyVipMembership } from "@/lib/ledger";
 
 /**
  * Solicitar recarga de saldo KOIN mediante transferencia de USDT
@@ -22,43 +14,26 @@ export async function submitTopupAction(formData: FormData) {
     return { error: "No autorizado" };
   }
 
-  const userId = session.user.id;
-  const amountUsdtRaw = formData.get("amountUsdt") as string;
-  const amountUsdt = parseFloat(amountUsdtRaw);
-  const reference = (formData.get("reference") as string)?.trim();
+  const amountUsdtRaw = (formData.get("amountUsdt") as string) ?? "";
+  const reference = (formData.get("reference") as string) ?? "";
   const proofKey = (formData.get("proofKey") as string) || null;
 
-  if (!amountUsdt || amountUsdt <= 0) {
-    return { error: "Ingresa un monto válido en USDT mayor a 0." };
-  }
-
-  if (!reference) {
-    return { error: "El TX Hash de la transacción o comprobante es requerido." };
-  }
-
-  const now = new Date().toISOString();
-  const txId = crypto.randomUUID();
-
-  // 1 USDT = 1 KOIN
-  const amountKoin = amountUsdt;
-
-  await db.insert(walletTransactions).values({
-    id: txId,
-    userId,
-    type: "TOPUP_USDT",
-    amountKoin,
-    amountUsdt,
+  const result = await submitTopup({
+    userId: session.user.id,
+    amountUsdtRaw,
     reference,
     proofKey,
-    status: "PENDING",
-    notes: "Recarga USDT en espera de validación manual por SUPER_ADMIN",
-    createdAt: now,
   });
 
+  if ("error" in result) {
+    return { error: result.error };
+  }
+
   revalidatePath("/cuenta");
+  revalidatePath("/admin/recargas");
   return {
     success: true,
-    message: "Solicitud de recarga enviada. El SUPER_ADMIN validará la transacción y acreditará tus KOIN.",
+    message: result.message,
   };
 }
 
@@ -72,66 +47,23 @@ export async function buyVipMembershipAction(membershipId: string) {
     return { error: "No autorizado" };
   }
 
-  const userId = session.user.id;
-
-  const membership = await db.query.vipMemberships.findFirst({
-    where: eq(vipMemberships.id, membershipId),
+  const result = await buyVipMembership({
+    userId: session.user.id,
+    membershipId,
   });
 
-  if (!membership || membership.isActive === 0) {
-    return { error: "Membresía VIP no disponible." };
-  }
-
-  const buyerWallet = await db.query.wallets.findFirst({
-    where: eq(wallets.userId, userId),
-  });
-
-  if (!buyerWallet || buyerWallet.balanceKoin < membership.priceKoin) {
+  if ("error" in result) {
     return {
-      error: `Saldo insuficiente. Necesitas ${membership.priceKoin} KOIN. Tu saldo actual es ${buyerWallet?.balanceKoin?.toFixed(2) || "0.00"} KOIN.`,
-      needsRecharge: true,
+      error: result.error,
+      needsRecharge: result.needsRecharge,
     };
   }
-
-  const now = new Date().toISOString();
-
-  // 1. Debitar saldo
-  await db
-    .update(wallets)
-    .set({
-      balanceKoin: sql`${wallets.balanceKoin} - ${membership.priceKoin}`,
-      updatedAt: now,
-    })
-    .where(eq(wallets.userId, userId));
-
-  // 2. Asignar membresía VIP y permiso de descarga al usuario
-  await db
-    .update(users)
-    .set({
-      vipMembershipId: membership.id,
-      allowDownload: membership.allowDownload,
-      updatedAt: now,
-    })
-    .where(eq(users.id, userId));
-
-  // 3. Registrar transacción
-  await db.insert(walletTransactions).values({
-    id: crypto.randomUUID(),
-    userId,
-    type: "VIP_MEMBERSHIP",
-    amountKoin: membership.priceKoin,
-    reference: `VIP_${membership.slug.toUpperCase()}`,
-    status: "CONFIRMED",
-    notes: `Adquisición de Membresía VIP "${membership.name}"`,
-    createdAt: now,
-    confirmedAt: now,
-  });
 
   revalidatePath("/cuenta");
   revalidatePath("/");
 
   return {
     success: true,
-    message: `¡Felicidades! Has activado la membresía VIP ${membership.name}. Ahora tienes tu distintivo y permisos especiales activados.`,
+    message: result.message,
   };
 }

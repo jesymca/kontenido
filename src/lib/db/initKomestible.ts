@@ -134,7 +134,7 @@ export async function ensureKomestibleSchema() {
         ["komestible_max_photos_per_user", "6", "Máximo de fotos que cada usuario puede subir en KOMESTIBLE"],
         ["komestible_require_moderation", "0", "1 si las fotos de KOMESTIBLE requieren aprobación de SUPER_ADMIN antes de mostrarse"],
         ["komestible_vip_unlimited", "0", "1 si los usuarios HOMBRE con membresía VIP tienen Likes ilimitados en KOMESTIBLE"],
-        ["kyc_auto_approve_enabled", "1", "Habilita (1) o deshabilita (0) la aprobación automática de mayoría de edad (+18) al subir archivos KYC"],
+        ["kyc_auto_approve_enabled", "0", "Habilita (1) o deshabilita (0) la aprobación automática de mayoría de edad (+18) al subir archivos KYC"],
       ];
 
       await Promise.all([

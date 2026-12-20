@@ -7,7 +7,7 @@ import {
   posts,
   wallets,
 } from "@/lib/db/schema";
-import { eq, count } from "drizzle-orm";
+import { eq, and } from "drizzle-orm";
 import Link from "next/link";
 import {
   Users,
@@ -38,7 +38,13 @@ export default async function AdminDashboardPage() {
     db.$count(users, eq(users.role, "CREATOR")),
     db.$count(users, eq(users.role, "CONSUMER")),
     db.$count(kycDocuments, eq(kycDocuments.status, "PENDING")),
-    db.$count(walletTransactions, eq(walletTransactions.status, "PENDING")),
+    db.$count(
+      walletTransactions,
+      and(
+        eq(walletTransactions.type, "TOPUP_USDT"),
+        eq(walletTransactions.status, "PENDING")
+      )
+    ),
     db.$count(downloadInfractions),
   ]);
 

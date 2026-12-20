@@ -1,6 +1,6 @@
 import { auth } from "@/auth";
 import { db } from "@/lib/db";
-import { banks, paymentMethods, wallets, settings, payouts, subscriptions, users, vipMemberships } from "@/lib/db/schema";
+import { banks, paymentMethods, settings, payouts, subscriptions, users, vipMemberships } from "@/lib/db/schema";
 import { eq, desc } from "drizzle-orm";
 import PaymentMethodsManager from "@/components/PaymentMethodsManager";
 import CreatorWithdrawalHub from "@/components/CreatorWithdrawalHub";
@@ -9,6 +9,7 @@ import { getDolarRates } from "@/lib/dolarapi";
 import { getCreatorCommissionTier } from "@/lib/commissions";
 import { ensureKomestibleSchema } from "@/lib/db/initKomestible";
 import { getCurrentDbUser } from "@/lib/session";
+import { getCreatorWithdrawableSummary } from "@/lib/ledger";
 import { isVenezuelanUser, getCountryMeta } from "@/lib/countries";
 import { Wallet, Landmark, DollarSign } from "lucide-react";
 
@@ -26,7 +27,7 @@ export default async function PagosPage() {
   // Ejecutar TODAS las consultas independientes en paralelo
   const [
     currentUser,
-    wallet,
+    withdrawableSummary,
     allSettings,
     allBanksRaw,
     userMethods,
@@ -35,7 +36,7 @@ export default async function PagosPage() {
     allVips,
   ] = await Promise.all([
     getCurrentDbUser(),
-    db.query.wallets.findFirst({ where: eq(wallets.userId, userId) }),
+    getCreatorWithdrawableSummary(userId),
     db.query.settings.findMany(),
     db.query.banks.findMany({ orderBy: (b, { asc }) => [asc(b.id)] }),
     db.query.paymentMethods.findMany({
@@ -59,8 +60,8 @@ export default async function PagosPage() {
   const countryMeta = getCountryMeta(currentUser?.country);
   const allBanks = isVenezuela ? allBanksRaw : [];
 
-  const balanceKoin = wallet?.balanceKoin || 0;
-  const totalEarnedKoin = wallet?.totalEarnedKoin || 0;
+  const balanceKoin = withdrawableSummary.withdrawableKoin;
+  const totalEarnedKoin = withdrawableSummary.totalEarnedKoin;
 
   const settingsMap = new Map(allSettings.map((s) => [s.key, s.value]));
   const fallbackRate = parseFloat(settingsMap.get("fallback_usd_ves_rate") || "1030.88");
