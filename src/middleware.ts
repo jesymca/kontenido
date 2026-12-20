@@ -1,9 +1,15 @@
 import NextAuth from "next-auth";
 import { authConfig } from "@/auth.config";
-import { NextResponse } from "next/server";
+import { NextResponse, type NextFetchEvent, type NextMiddleware, type NextRequest } from "next/server";
 
 // Instancia de autenticación ligera compatible al 100% con Vercel Edge Runtime
 const { auth } = NextAuth(authConfig);
+
+const PROTECTED_PREFIXES = ["/admin", "/panel", "/agencia", "/cuenta", "/koinciden"];
+
+function isProtectedPath(pathname: string): boolean {
+  return PROTECTED_PREFIXES.some((prefix) => pathname.startsWith(prefix));
+}
 
 /**
  * Middleware central de KONTENIDO
@@ -11,22 +17,11 @@ const { auth } = NextAuth(authConfig);
  * - Protección de rutas de administración (/admin), creadores (/panel), agencias (/agencia) y consumidores (/cuenta)
  * - Detección y bloqueo de usuarios suspendidos (/suspendido)
  */
-export default auth((req) => {
+const authMiddleware = auth((req) => {
   try {
     const { nextUrl } = req;
     const user = req.auth?.user;
     const pathname = nextUrl.pathname;
-
-    // Rutas exentas de validación de autenticación
-    const isPublicRoute =
-      pathname === "/" ||
-      pathname === "/login" ||
-      pathname === "/registro" ||
-      pathname === "/suspendido" ||
-      pathname.startsWith("/api/auth") ||
-      pathname.startsWith("/api/cron") ||
-      pathname.startsWith("/_next") ||
-      pathname.includes(".");
 
     // 1. Si el usuario está suspendido, bloquear acceso y enviar a la vista de suspensión
     if (user && user.status === "SUSPENDED" && pathname !== "/suspendido" && !pathname.startsWith("/api/auth")) {
@@ -71,9 +66,49 @@ export default auth((req) => {
     return NextResponse.next();
   } catch (error) {
     console.error("Error en middleware de seguridad Edge:", error);
+    const pathname = req.nextUrl.pathname;
+    if (isProtectedPath(pathname)) {
+      return NextResponse.redirect(new URL("/login", req.nextUrl));
+    }
     return NextResponse.next();
   }
 });
+
+export default async function middleware(req: NextRequest, event: NextFetchEvent) {
+  const pathname = req.nextUrl.pathname;
+  if (pathname.startsWith("/api/auth") || pathname.startsWith("/api/cron")) {
+    return NextResponse.next();
+  }
+  const fullCallback = `${pathname}${req.nextUrl.search || ""}`;
+  const hasSecret = Boolean(
+    process.env.AUTH_SECRET?.trim() || process.env.NEXTAUTH_SECRET?.trim()
+  );
+
+  if (!hasSecret) {
+    console.error(
+      "[KONTENIDO] AUTH_SECRET/NEXTAUTH_SECRET no configurado en este entorno (revisa Environment Variables -> Preview/Production en Vercel)."
+    );
+    if (isProtectedPath(pathname)) {
+      return NextResponse.redirect(
+        new URL(`/login?callbackUrl=${encodeURIComponent(fullCallback)}`, req.nextUrl)
+      );
+    }
+    return NextResponse.next();
+  }
+
+  try {
+    const runAuthMiddleware = authMiddleware as unknown as NextMiddleware;
+    return (await runAuthMiddleware(req, event)) ?? NextResponse.next();
+  } catch (error) {
+    console.error("Error ejecutando Auth.js en Edge Middleware:", error);
+    if (isProtectedPath(pathname)) {
+      return NextResponse.redirect(
+        new URL(`/login?callbackUrl=${encodeURIComponent(fullCallback)}`, req.nextUrl)
+      );
+    }
+    return NextResponse.next();
+  }
+}
 
 export const config = {
   matcher: [

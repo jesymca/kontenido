@@ -309,12 +309,29 @@ export default async function HomePage({ searchParams }: HomePageProps) {
     ensureKomestibleSchema(),
   ]);
 
-  const [session, resolvedSearch] = await Promise.all([
-    auth(),
-    searchParams
-      ? searchParams
-      : Promise.resolve({} as { categoria?: string; pagina?: string }),
-  ]);
+  let session = null;
+  let resolvedSearch: { categoria?: string; pagina?: string } = {};
+  try {
+    const [authRes, searchRes] = await Promise.all([
+      auth().catch((err: unknown) => {
+        if ((err as { digest?: string })?.digest === "DYNAMIC_SERVER_USAGE") {
+          throw err;
+        }
+        console.error("Error obteniendo sesión en HomePage:", err);
+        return null;
+      }),
+      searchParams
+        ? searchParams
+        : Promise.resolve({} as { categoria?: string; pagina?: string }),
+    ]);
+    session = authRes;
+    resolvedSearch = searchRes || {};
+  } catch (err: unknown) {
+    if ((err as { digest?: string })?.digest === "DYNAMIC_SERVER_USAGE") {
+      throw err;
+    }
+    console.error("Error inicializando HomePage:", err);
+  }
   const normalizedCategory = normalizeGenderValue(resolvedSearch?.categoria);
   const activeCategory = normalizedCategory || null;
   const categoryValues =
