@@ -11,7 +11,7 @@ import {
 } from "@/lib/db/schema";
 import { ensureChatSchema } from "@/lib/db/initChat";
 import { resolveCreatorTarget } from "@/lib/creatorTarget";
-import { validateNoExternalContact } from "@/lib/contentFilter";
+import { enforceNoExternalContact } from "@/lib/contentModerationAudit";
 import { purchaseChatAccess, unlockMessage, runAtomicTx, roundKoin } from "@/lib/ledger";
 import { normalizeSafeMediaKey, isForbiddenPrivateKey } from "@/lib/mediaAuth";
 import { eq, and, or, gt, asc } from "drizzle-orm";
@@ -283,7 +283,13 @@ export async function sendChatMessageAction(input: {
   }
 
   if (content) {
-    const msgFilter = validateNoExternalContact(content, "El mensaje");
+    const msgFilter = await enforceNoExternalContact({
+      text: content,
+      fieldLabel: "El mensaje",
+      source: "CHAT_1A1",
+      userId: senderId,
+      targetId: receiverId,
+    });
     if (!msgFilter.valid) {
       return { error: msgFilter.error };
     }

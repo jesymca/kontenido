@@ -1,6 +1,6 @@
 import { posts, mediaAssets } from "@/lib/db/schema";
 import { revalidatePath } from "next/cache";
-import { validateNoExternalContact } from "@/lib/contentFilter";
+import { enforceNoExternalContact } from "@/lib/contentModerationAudit";
 import { resolveCreatorTarget } from "@/lib/creatorTarget";
 import { runAtomicTx, roundKoin } from "@/lib/ledger";
 import { normalizeSafeMediaKey, isForbiddenPrivateKey } from "@/lib/mediaAuth";
@@ -79,12 +79,24 @@ export async function createPostForCreator(
     return { error: "El título de la publicación es obligatorio." };
   }
 
-  // Bloquear números de teléfono, correos o intentos de contacto fuera de la plataforma
-  const titleFilter = validateNoExternalContact(title, "El título de la publicación");
+  // Bloquear números de teléfono, correos, redes sociales o intentos de contacto fuera de la plataforma
+  const titleFilter = await enforceNoExternalContact({
+    text: title,
+    fieldLabel: "El título de la publicación",
+    source: "POST_CONTENT",
+    userId: sessionUser.id,
+    targetId: userId,
+  });
   if (!titleFilter.valid) {
     return { error: titleFilter.error || "Contenido no permitido en el título." };
   }
-  const descFilter = validateNoExternalContact(description, "La descripción de la publicación");
+  const descFilter = await enforceNoExternalContact({
+    text: description,
+    fieldLabel: "La descripción de la publicación",
+    source: "POST_CONTENT",
+    userId: sessionUser.id,
+    targetId: userId,
+  });
   if (!descFilter.valid) {
     return { error: descFilter.error || "Contenido no permitido en la descripción." };
   }

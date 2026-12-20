@@ -11,7 +11,10 @@ import {
   auditLog,
 } from "@/lib/db/schema";
 import { ensureChatSchema } from "@/lib/db/initChat";
-import { validateNoExternalContact } from "@/lib/contentFilter";
+import {
+  enforceNoExternalContact,
+  enforceUsernameNoExternalContact,
+} from "@/lib/contentModerationAudit";
 import { eq } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { normalizeGenderValue } from "@/lib/countries";
@@ -58,10 +61,22 @@ export async function createAgencyForUserAction(formData: FormData) {
     return { error: "El nombre de la agencia es obligatorio (mínimo 2 caracteres)." };
   }
 
-  const nameCheck = validateNoExternalContact(name, "El nombre de la agencia");
+  const nameCheck = await enforceNoExternalContact({
+    text: name,
+    fieldLabel: "El nombre de la agencia",
+    source: "AGENCY_PROFILE",
+    userId: dbUser.id,
+    targetId: dbUser.id,
+  });
   if (!nameCheck.valid) return { error: nameCheck.error };
   if (description) {
-    const descCheck = validateNoExternalContact(description, "La descripción de la agencia");
+    const descCheck = await enforceNoExternalContact({
+      text: description,
+      fieldLabel: "La descripción de la agencia",
+      source: "AGENCY_PROFILE",
+      userId: dbUser.id,
+      targetId: dbUser.id,
+    });
     if (!descCheck.valid) return { error: descCheck.error };
   }
 
@@ -151,10 +166,32 @@ export async function updateAgencySettingsAction(formData: FormData) {
     return { error: "El nombre de la agencia es obligatorio." };
   }
 
-  const nameCheck = validateNoExternalContact(name, "El nombre de la agencia");
+  const nameCheck = await enforceNoExternalContact({
+    text: name,
+    fieldLabel: "El nombre de la agencia",
+    source: "AGENCY_PROFILE",
+    userId: dbUser.id,
+    targetId: agency.id,
+  });
   if (!nameCheck.valid) return { error: nameCheck.error };
+  if (description) {
+    const descCheck = await enforceNoExternalContact({
+      text: description,
+      fieldLabel: "La descripción de la agencia",
+      source: "AGENCY_PROFILE",
+      userId: dbUser.id,
+      targetId: agency.id,
+    });
+    if (!descCheck.valid) return { error: descCheck.error };
+  }
   if (badgeText) {
-    const badgeCheck = validateNoExternalContact(badgeText, "El texto del badge");
+    const badgeCheck = await enforceNoExternalContact({
+      text: badgeText,
+      fieldLabel: "El texto del badge",
+      source: "AGENCY_PROFILE",
+      userId: dbUser.id,
+      targetId: agency.id,
+    });
     if (!badgeCheck.valid) return { error: badgeCheck.error };
   }
 
@@ -250,10 +287,30 @@ export async function createAgencyCreatorAction(formData: FormData) {
     return { error: "Ese nombre de usuario está reservado." };
   }
 
-  const nameCheck = validateNoExternalContact(displayName, "El nombre artístico");
+  const usernameCheck = await enforceUsernameNoExternalContact({
+    username: rawUsername,
+    source: "AGENCY_CREATOR",
+    userId: dbUser.id,
+    targetId: agency.id,
+  });
+  if (!usernameCheck.valid) return { error: usernameCheck.error };
+
+  const nameCheck = await enforceNoExternalContact({
+    text: displayName,
+    fieldLabel: "El nombre artístico",
+    source: "AGENCY_CREATOR",
+    userId: dbUser.id,
+    targetId: agency.id,
+  });
   if (!nameCheck.valid) return { error: nameCheck.error };
   if (bio) {
-    const bioCheck = validateNoExternalContact(bio, "La biografía");
+    const bioCheck = await enforceNoExternalContact({
+      text: bio,
+      fieldLabel: "La biografía",
+      source: "AGENCY_CREATOR",
+      userId: dbUser.id,
+      targetId: agency.id,
+    });
     if (!bioCheck.valid) return { error: bioCheck.error };
   }
 

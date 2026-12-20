@@ -23,6 +23,7 @@ import {
   type IdentityGenderValue,
 } from "@/lib/countries";
 import { updateBasicProfileAction } from "@/actions/komestible";
+import { validateNoExternalContact } from "@/lib/contentFilter";
 
 interface BasicProfileCardProps {
   username: string;
@@ -83,6 +84,17 @@ export default function BasicProfileCard({
       setError(
         "Por favor selecciona al menos una opción en '¿A quién estás interesado/a en conocer?'."
       );
+      return;
+    }
+
+    const nameCheck = validateNoExternalContact(displayName, "El nombre para mostrar");
+    if (!nameCheck.valid) {
+      setError(nameCheck.error || "Contenido no permitido.");
+      return;
+    }
+    const bioCheck = validateNoExternalContact(bio, "La biografía");
+    if (!bioCheck.valid) {
+      setError(bioCheck.error || "Contenido no permitido.");
       return;
     }
 

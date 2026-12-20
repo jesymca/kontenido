@@ -9,6 +9,10 @@ import { users, profiles, wallets, agencies } from "@/lib/db/schema";
 import { ensureKomestibleSchema } from "@/lib/db/initKomestible";
 import { normalizeGenderValue, serializeInterestedIn } from "@/lib/countries";
 import { sendWelcomeEmail } from "@/lib/email";
+import {
+  validateNoExternalContact,
+  validateUsernameNoExternalContact,
+} from "@/lib/contentFilter";
 import { eq, or } from "drizzle-orm";
 import bcrypt from "bcryptjs";
 import { z } from "zod";
@@ -147,12 +151,20 @@ const nextAuthResult = NextAuth({
         const now = new Date().toISOString();
 
         if (!existing) {
-          const baseName = (user.name || email.split("@")[0])
+          const rawBaseName = (user.name || email.split("@")[0])
             .toLowerCase()
             .replace(/[^a-z0-9_]/g, "")
             .slice(0, 15);
+          const baseName =
+            rawBaseName.length >= 3 && validateUsernameNoExternalContact(rawBaseName).valid
+              ? rawBaseName
+              : "usuario";
           const uniqueSuffix = Math.floor(1000 + Math.random() * 9000);
           const generatedUsername = `${baseName}_${uniqueSuffix}`;
+          const safeDisplayName =
+            user.name && validateNoExternalContact(user.name).valid
+              ? user.name
+              : generatedUsername;
           const newUserId = crypto.randomUUID();
 
           // Registrar usuario automáticamente con el rol seleccionado (CREATOR, AGENCY o CONSUMER)
@@ -176,7 +188,7 @@ const nextAuthResult = NextAuth({
           const creatorCat = assignedGender || "MUJER";
 
           if (assignedRole === "AGENCY") {
-            const agencyDisplay = (user.name || generatedUsername).slice(0, 50);
+            const agencyDisplay = safeDisplayName.slice(0, 50);
             await db.insert(agencies).values({
               id: crypto.randomUUID(),
               ownerUserId: newUserId,
@@ -192,7 +204,7 @@ const nextAuthResult = NextAuth({
           } else {
             await db.insert(profiles).values({
               userId: newUserId,
-              displayName: user.name || generatedUsername,
+              displayName: safeDisplayName,
               bio: assignedRole === "CREATOR" ? "Creadora de contenido en KONTENIDO." : "¡Hola! Estoy usando KONTENIDO.",
               subscriptionPriceKoin: assignedRole === "CREATOR" ? 10.0 : 0.0,
               creatorCategory: creatorCat,

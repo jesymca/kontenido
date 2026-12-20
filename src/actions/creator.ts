@@ -15,7 +15,11 @@ import {
 import { eq, and, ne, inArray } from "drizzle-orm";
 import { copyObjectInR2, BUCKETS } from "@/lib/r2";
 import { revalidatePath } from "next/cache";
-import { validateNoExternalContact } from "@/lib/contentFilter";
+import { validateUsernameNoExternalContact } from "@/lib/contentFilter";
+import {
+  enforceNoExternalContact,
+  enforceUsernameNoExternalContact,
+} from "@/lib/contentModerationAudit";
 import { resolveCreatorTarget } from "@/lib/creatorTarget";
 import { ensureChatSchema } from "@/lib/db/initChat";
 import { ensureKomestibleSchema } from "@/lib/db/initKomestible";
@@ -69,6 +73,17 @@ export async function checkUsernameAvailabilityAction(
       isCurrent: false,
       cleanUsername: clean,
       reason: "Debe tener al menos 3 caracteres (letras, números o guion bajo).",
+      suggestions: [] as string[],
+    };
+  }
+
+  const usernamePolicy = validateUsernameNoExternalContact(clean);
+  if (!usernamePolicy.valid) {
+    return {
+      available: false,
+      isCurrent: false,
+      cleanUsername: clean,
+      reason: usernamePolicy.error || "Este enlace de perfil no está permitido.",
       suggestions: [] as string[],
     };
   }
@@ -248,11 +263,23 @@ export async function updateProfileAction(formData: FormData) {
     return { error: "El nombre para mostrar es obligatorio." };
   }
 
-  const nameFilter = validateNoExternalContact(displayName, "El nombre para mostrar");
+  const nameFilter = await enforceNoExternalContact({
+    text: displayName,
+    fieldLabel: "El nombre para mostrar",
+    source: "CREATOR_PROFILE",
+    userId: session.user.id,
+    targetId: userId,
+  });
   if (!nameFilter.valid) {
     return { error: nameFilter.error };
   }
-  const bioFilter = validateNoExternalContact(bio, "La biografía / texto de bienvenida");
+  const bioFilter = await enforceNoExternalContact({
+    text: bio,
+    fieldLabel: "La biografía / texto de bienvenida",
+    source: "CREATOR_PROFILE",
+    userId: session.user.id,
+    targetId: userId,
+  });
   if (!bioFilter.valid) {
     return { error: bioFilter.error };
   }
@@ -269,6 +296,16 @@ export async function updateProfileAction(formData: FormData) {
 
     if (RESERVED_USERNAMES.has(rawUsername)) {
       return { error: "Ese nombre de usuario está reservado por el sistema. Elige otro." };
+    }
+
+    const usernameFilter = await enforceUsernameNoExternalContact({
+      username: rawUsername,
+      source: "CREATOR_USERNAME",
+      userId: session.user.id,
+      targetId: userId,
+    });
+    if (!usernameFilter.valid) {
+      return { error: usernameFilter.error };
     }
 
     const existingUser = await db.query.users.findFirst({
@@ -675,11 +712,23 @@ export async function saveSubscriptionPlanAction(formData: FormData) {
   }
   const priceKoin = roundKoin(parsedPrice);
 
-  const planNameFilter = validateNoExternalContact(name, "El nombre del plan");
+  const planNameFilter = await enforceNoExternalContact({
+    text: name,
+    fieldLabel: "El nombre del plan",
+    source: "SUBSCRIPTION_PLAN",
+    userId: session.user.id,
+    targetId: userId,
+  });
   if (!planNameFilter.valid) {
     return { error: planNameFilter.error };
   }
-  const planDescFilter = validateNoExternalContact(description, "La descripción del plan");
+  const planDescFilter = await enforceNoExternalContact({
+    text: description,
+    fieldLabel: "La descripción del plan",
+    source: "SUBSCRIPTION_PLAN",
+    userId: session.user.id,
+    targetId: userId,
+  });
   if (!planDescFilter.valid) {
     return { error: planDescFilter.error };
   }

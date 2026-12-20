@@ -13,7 +13,7 @@ import {
   koincidenMessages,
 } from "@/lib/db/schema";
 import { ensureKomestibleSchema } from "@/lib/db/initKomestible";
-import { validateNoExternalContact } from "@/lib/contentFilter";
+import { enforceNoExternalContact } from "@/lib/contentModerationAudit";
 import {
   normalizeGenderValue,
   parseInterestedIn,
@@ -278,10 +278,22 @@ export async function updateBasicProfileAction(formData: FormData) {
     };
   }
 
-  const nameFilter = validateNoExternalContact(displayName, "El nombre para mostrar");
+  const nameFilter = await enforceNoExternalContact({
+    text: displayName,
+    fieldLabel: "El nombre para mostrar",
+    source: "KOMESTIBLE_PROFILE",
+    userId,
+    targetId: userId,
+  });
   if (!nameFilter.valid) return { error: nameFilter.error };
   if (bio) {
-    const bioFilter = validateNoExternalContact(bio, "La biografía");
+    const bioFilter = await enforceNoExternalContact({
+      text: bio,
+      fieldLabel: "La biografía",
+      source: "KOMESTIBLE_PROFILE",
+      userId,
+      targetId: userId,
+    });
     if (!bioFilter.valid) return { error: bioFilter.error };
   }
 
@@ -364,7 +376,13 @@ export async function uploadKomestiblePhotoAction(input: {
 
   const caption = (input.caption || "").trim().slice(0, 140);
   if (caption) {
-    const filter = validateNoExternalContact(caption, "La descripción de la foto");
+    const filter = await enforceNoExternalContact({
+      text: caption,
+      fieldLabel: "La descripción de la foto",
+      source: "KOMESTIBLE_CAPTION",
+      userId,
+      targetId: userId,
+    });
     if (!filter.valid) {
       return { error: filter.error };
     }
@@ -1063,7 +1081,13 @@ export async function sendKoincidenMessageAction(input: {
     return { error: "El mensaje no puede superar los 1000 caracteres." };
   }
 
-  const filter = validateNoExternalContact(content, "El mensaje");
+  const filter = await enforceNoExternalContact({
+    text: content,
+    fieldLabel: "El mensaje",
+    source: "KOINCIDEN_CHAT",
+    userId: senderId,
+    targetId: input.matchId,
+  });
   if (!filter.valid) {
     return { error: filter.error };
   }

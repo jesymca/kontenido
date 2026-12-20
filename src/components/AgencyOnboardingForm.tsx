@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { Sparkles, Building2, CheckCircle2, AlertCircle, Loader2, ArrowRight } from "lucide-react";
 import { createAgencyForUserAction } from "@/actions/agency";
+import { validateNoExternalContact } from "@/lib/contentFilter";
 
 interface Props {
   defaultName?: string;
@@ -21,6 +22,19 @@ export default function AgencyOnboardingForm({ defaultName = "", isSuperAdmin = 
     if (!name.trim() || name.trim().length < 2) {
       setError("El nombre de la agencia debe tener al menos 2 caracteres.");
       return;
+    }
+
+    const nameCheck = validateNoExternalContact(name, "El nombre de la agencia");
+    if (!nameCheck.valid) {
+      setError(nameCheck.error || "Contenido no permitido en el nombre.");
+      return;
+    }
+    if (description.trim()) {
+      const descCheck = validateNoExternalContact(description, "La descripción de la agencia");
+      if (!descCheck.valid) {
+        setError(descCheck.error || "Contenido no permitido en la descripción.");
+        return;
+      }
     }
 
     setLoading(true);

@@ -298,7 +298,7 @@ export default function SocialPostComposer({
             rows={3}
             value={description}
             onChange={(e) => setDescription(e.target.value)}
-            placeholder="Escribe lo que quieras compartir con tus suscriptores... usa emojis 🔥 y menciona @usuarios"
+            placeholder="Comparte detalles de tu publicación exclusiva (solo comunicación dentro de KONTENIDO; sin redes externas ni teléfonos) 🔥✨"
             className="w-full bg-slate-950 border border-slate-800 rounded-xl py-2.5 px-3.5 text-white text-xs sm:text-sm focus:border-rose-500 focus:outline-hidden transition resize-none leading-relaxed"
           />
 

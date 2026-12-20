@@ -25,6 +25,10 @@ import { signIn } from "next-auth/react";
 import PasswordInput from "@/components/PasswordInput";
 import UsernameAvailabilityInput from "@/components/UsernameAvailabilityInput";
 import { COUNTRIES, isVenezuelanUser } from "@/lib/countries";
+import {
+  validateNoExternalContact,
+  validateUsernameNoExternalContact,
+} from "@/lib/contentFilter";
 
 type RoleSelection = "CREATOR" | "CONSUMER" | "AGENCY";
 
@@ -136,6 +140,35 @@ function RegistroContent() {
     setSuccess(null);
 
     const formData = new FormData(e.currentTarget);
+    const proposedUser = (formData.get("username") as string) || "";
+    const usernameCheck = validateUsernameNoExternalContact(proposedUser);
+    if (!usernameCheck.valid) {
+      setError(usernameCheck.error || "Este nombre de usuario no está permitido.");
+      setLoading(false);
+      return;
+    }
+
+    if (selectedRole === "AGENCY") {
+      const agencyNameCheck = validateNoExternalContact(
+        formData.get("agencyName") as string,
+        "El nombre de la agencia"
+      );
+      if (!agencyNameCheck.valid) {
+        setError(agencyNameCheck.error || "Nombre de agencia no permitido.");
+        setLoading(false);
+        return;
+      }
+      const agencyDescCheck = validateNoExternalContact(
+        formData.get("description") as string,
+        "La descripción de la agencia"
+      );
+      if (!agencyDescCheck.valid) {
+        setError(agencyDescCheck.error || "Descripción no permitida.");
+        setLoading(false);
+        return;
+      }
+    }
+
     formData.set("country", selectedCountry);
     for (const key of UTM_PARAMS) {
       const val = searchParams.get(key)?.trim();

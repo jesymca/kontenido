@@ -4,7 +4,10 @@ import { useState, useRef } from "react";
 import { useRouter } from "next/navigation";
 import { updateProfileAction } from "@/actions/creator";
 import UsernameAvailabilityInput from "@/components/UsernameAvailabilityInput";
-import { validateNoExternalContact } from "@/lib/contentFilter";
+import {
+  validateNoExternalContact,
+  validateUsernameNoExternalContact,
+} from "@/lib/contentFilter";
 import { CREATOR_CATEGORIES } from "@/lib/creatorCategories";
 import {
   COUNTRIES,
@@ -258,6 +261,15 @@ export default function ProfileForm({
       setError(checkBio.error || "Contenido no permitido.");
       setLoading(false);
       return;
+    }
+    const proposedUsername = (formData.get("username") as string | null)?.trim();
+    if (proposedUsername) {
+      const checkUser = validateUsernameNoExternalContact(proposedUsername);
+      if (!checkUser.valid) {
+        setError(checkUser.error || "Nombre de usuario no permitido.");
+        setLoading(false);
+        return;
+      }
     }
 
     try {
@@ -599,8 +611,9 @@ export default function ProfileForm({
           className="w-full bg-slate-950 border border-slate-800 rounded-xl py-2.5 px-3.5 text-white text-sm focus:border-rose-500 focus:outline-hidden resize-none leading-relaxed"
         />
 
-        <div className="flex justify-end text-[11px] text-slate-500">
-          {bioState.length} caracteres
+        <div className="flex items-center justify-between gap-2 text-[11px] text-slate-500">
+          <span>No se permiten teléfonos, Telegram, Instagram, TikTok, enlaces ni contacto externo.</span>
+          <span className="shrink-0">{bioState.length} caracteres</span>
         </div>
       </div>
 

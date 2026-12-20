@@ -11,7 +11,10 @@ import {
   getCreatorCommissionTier,
   calculateCreatorPayout,
 } from "@/lib/commissions";
-import { validateNoExternalContact } from "@/lib/contentFilter";
+import {
+  validateNoExternalContact,
+  validateUsernameNoExternalContact,
+} from "@/lib/contentFilter";
 import {
   calculateExactAge,
   parseVenezuelanId,
@@ -237,10 +240,129 @@ describe("2. src/lib/contentFilter.ts — Filtro Anti-Fuga y Falsos Positivos", 
       "Suscripción VIP por 25 KOIN al mes. Pack de 12 fotos y 3 videos en HD.",
       "Desde Caracas para el mundo, gracias por tu apoyo en KONTENIDO.",
       "Disponible hasta el 15/12 para sesiones personalizadas aquí en el chat.",
+      "Promoción válida hasta el 20/12/2026 por 1,500.00 KOIN.",
+      "2x1 en packs de fotos y videos exclusivos hoy.",
+      "Recarga tus KOIN con PagoMóvil o Binance dentro de tu billetera en /cuenta.",
+      "Hola.Me encanta compartir contigo aquí.",
+      "Mira mi perfil en kontenido.online/valeria o habla con @kontenido_ve",
     ];
     for (const sample of safeTexts) {
       const res = validateNoExternalContact(sample);
       assert.equal(res.valid, true, `Falso positivo detectado para: ${String(sample)}`);
+    }
+  });
+
+  test("bloquea todas las redes sociales, ofuscaciones (leetspeak/Unicode/espacios/emojis) y evasiones por fuera", () => {
+    const socialSamples = [
+      "Sígueme en x.com/valeria o twitter",
+      "Mi snapchat es valeria o búscame en discord.gg/vip",
+      "Canal youtube.com/c/valeria y twitch.tv/valeria",
+      "También estoy en threads, reddit.com/u/valeria y linktr.ee/valeria",
+      "Pásate por fansly, manyvids, patreon o cafecito.app/valeria",
+      "Escríbeme por t3l3gr4m o 1nst4gr4m o wh@ts@pp o t1kt0k o 0nlyf4ns",
+      "Búscame en 𝓲𝓷𝓼𝓽𝓪𝓰𝓻𝓪𝓶 o tеlеgrаm",
+      "Mi i n s t a g r a m y t.e.l.e.g.r.a.m y mi i.g: maria",
+      "tg:valeria o ig_valeria o wsp maria",
+      "Conéctate en badoo o tinder",
+      "Paga directo a mi binance pay",
+    ];
+    for (const sample of socialSamples) {
+      const res = validateNoExternalContact(sample, "Descripción");
+      assert.equal(res.valid, false, `Debió bloquear red social u ofuscación: ${sample}`);
+      assert.ok(
+        res.detectedType === "EXTERNAL_APP" || res.detectedType === "CIRCUMVENTION",
+        `Tipo inesperado para ${sample}: ${res.detectedType}`
+      );
+    }
+
+    const phoneBypassSamples = [
+      "Llámame al (0412) 555/12/34",
+      "Mi número es 0️⃣4️⃣1️⃣4️⃣ 1️⃣2️⃣3️⃣ 4️⃣5️⃣ 6️⃣7️⃣",
+      "Escribe al O412-555-1234",
+      "Mi tlf empieza en 0412 y termina en 5551234",
+      "cero cuatro doce cinco cinco cinco doce treinta",
+    ];
+    for (const sample of phoneBypassSamples) {
+      const res = validateNoExternalContact(sample, "Chat");
+      assert.equal(res.valid, false, `Debió bloquear teléfono ofuscado: ${sample}`);
+      assert.equal(res.detectedType, "PHONE");
+    }
+
+    const circumventionSamples = [
+      "Hablemos por fuera de la web",
+      "Escríbeme al privado de otra app",
+      "Te espero en el avioncito",
+      "Búscame en la camarita o en mi página azul",
+      "Pásame tu número de contacto",
+      "Escríbeme a @valeria_vip",
+      "Salgamos de kontenido",
+    ];
+    for (const sample of circumventionSamples) {
+      const res = validateNoExternalContact(sample, "El mensaje");
+      assert.equal(res.valid, false, `Debió bloquear evasión: ${sample}`);
+      assert.equal(res.detectedType, "CIRCUMVENTION");
+    }
+  });
+
+  test("validateUsernameNoExternalContact bloquea teléfonos y redes en usernames sin falsos positivos", () => {
+    const forbiddenUsernames = [
+      "04125551234",
+      "sofia_04141234567",
+      "ig_sofia",
+      "sofia_tg",
+      "telegram_vip",
+      "valeria_tiktok",
+      "wsp_maria",
+    ];
+    for (const uname of forbiddenUsernames) {
+      const res = validateUsernameNoExternalContact(uname);
+      assert.equal(res.valid, false, `Debió rechazar username: ${uname}`);
+    }
+
+    const validUsernames = ["vanessa_ve", "trigo_oficial", "santiago_20", "laura_vip"];
+    for (const uname of validUsernames) {
+      const res = validateUsernameNoExternalContact(uname);
+      assert.equal(res.valid, true, `Falso positivo en username: ${uname}`);
+    }
+  });
+
+  test("cobertura completa anti-fuga en todas las server actions y formularios UI", () => {
+    const serverFiles = [
+      "src/lib/posts.ts",
+      "src/actions/chat.ts",
+      "src/actions/creator.ts",
+      "src/actions/komestible.ts",
+      "src/actions/agency.ts",
+      "src/actions/auth.ts",
+    ];
+    for (const rel of serverFiles) {
+      const content = fs.readFileSync(path.join(process.cwd(), rel), "utf8");
+      assert.ok(
+        content.includes("enforceNoExternalContact") ||
+          content.includes("enforceUsernameNoExternalContact"),
+        `Falta enforcement anti-fuga en ${rel}`
+      );
+    }
+
+    const uiFiles = [
+      "src/components/CreatorChatRoom.tsx",
+      "src/components/KoincidenSpace.tsx",
+      "src/components/ProfileForm.tsx",
+      "src/components/SocialPostComposer.tsx",
+      "src/components/KomestibleHub.tsx",
+      "src/components/BasicProfileCard.tsx",
+      "src/components/CreatorPlansManager.tsx",
+      "src/components/AgencyPanelClient.tsx",
+      "src/components/AgencyOnboardingForm.tsx",
+      "src/app/registro/page.tsx",
+    ];
+    for (const rel of uiFiles) {
+      const content = fs.readFileSync(path.join(process.cwd(), rel), "utf8");
+      assert.ok(
+        content.includes("validateNoExternalContact") ||
+          content.includes("validateUsernameNoExternalContact"),
+        `Falta validación cliente anti-fuga en ${rel}`
+      );
     }
   });
 });

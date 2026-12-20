@@ -10,6 +10,10 @@ import { z } from "zod";
 import { signIn } from "@/auth";
 import { AuthError } from "next-auth";
 import { sendWelcomeEmail } from "@/lib/email";
+import {
+  enforceNoExternalContact,
+  enforceUsernameNoExternalContact,
+} from "@/lib/contentModerationAudit";
 
 function extractAttributionFromFormData(formData: FormData) {
   const fields = ["utm_source", "utm_medium", "utm_campaign", "utm_content", "utm_term", "ref"] as const;
@@ -137,6 +141,14 @@ export async function registerCreatorAction(formData: FormData) {
     return { error: "Este nombre de usuario está reservado por la plataforma." };
   }
 
+  const creatorUsernameCheck = await enforceUsernameNoExternalContact({
+    username,
+    source: "REGISTRATION",
+  });
+  if (!creatorUsernameCheck.valid) {
+    return { error: creatorUsernameCheck.error };
+  }
+
   // Verificar si ya existe usuario o correo
   const existing = await db.query.users.findFirst({
     where: or(eq(users.username, username), eq(users.email, email)),
@@ -234,6 +246,14 @@ export async function registerConsumerAction(formData: FormData) {
 
   if (RESERVED_REGISTER_USERNAMES.has(username)) {
     return { error: "Este nombre de usuario está reservado por la plataforma." };
+  }
+
+  const consumerUsernameCheck = await enforceUsernameNoExternalContact({
+    username,
+    source: "REGISTRATION",
+  });
+  if (!consumerUsernameCheck.valid) {
+    return { error: consumerUsernameCheck.error };
   }
 
   const existing = await db.query.users.findFirst({
@@ -345,6 +365,34 @@ export async function registerAgencyAction(formData: FormData) {
 
   if (RESERVED_REGISTER_USERNAMES.has(username)) {
     return { error: "Este nombre de usuario está reservado por la plataforma." };
+  }
+
+  const agencyUsernameCheck = await enforceUsernameNoExternalContact({
+    username,
+    source: "REGISTRATION",
+  });
+  if (!agencyUsernameCheck.valid) {
+    return { error: agencyUsernameCheck.error };
+  }
+
+  const agencyNameCheck = await enforceNoExternalContact({
+    text: agencyName,
+    fieldLabel: "El nombre de la agencia",
+    source: "REGISTRATION",
+  });
+  if (!agencyNameCheck.valid) {
+    return { error: agencyNameCheck.error };
+  }
+
+  if (description) {
+    const agencyDescCheck = await enforceNoExternalContact({
+      text: description,
+      fieldLabel: "La descripción de la agencia",
+      source: "REGISTRATION",
+    });
+    if (!agencyDescCheck.valid) {
+      return { error: agencyDescCheck.error };
+    }
   }
 
   const existing = await db.query.users.findFirst({

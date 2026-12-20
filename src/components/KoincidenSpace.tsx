@@ -21,6 +21,7 @@ import {
   unmatchKoincidenAction,
 } from "@/actions/komestible";
 import { getCountryMeta, getUserGenderMeta } from "@/lib/countries";
+import { validateNoExternalContact } from "@/lib/contentFilter";
 
 export interface KoincidenMatchItem {
   matchId: string;
@@ -127,13 +128,24 @@ export default function KoincidenSpace({
   const handleSend = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!activeMatchId || !text.trim() || sending) return;
+
+    const cleanContent = text.trim();
+    const filterCheck = validateNoExternalContact(cleanContent, "El mensaje");
+    if (!filterCheck.valid) {
+      setErrorMsg(
+        filterCheck.error ||
+          "Por seguridad no se permite compartir teléfonos, Telegram, Instagram, TikTok, enlaces ni contacto fuera de KONTENIDO."
+      );
+      return;
+    }
+
     setSending(true);
     setErrorMsg(null);
 
     try {
       const res = await sendKoincidenMessageAction({
         matchId: activeMatchId,
-        content: text.trim(),
+        content: cleanContent,
       });
 
       if (res.error) {
@@ -472,6 +484,9 @@ export default function KoincidenSpace({
                       <span className="hidden sm:inline">Enviar</span>
                     </button>
                   </form>
+                  <p className="text-[10px] text-slate-500">
+                    Por seguridad, queda prohibido compartir teléfonos, Telegram, Instagram, TikTok, enlaces o contacto fuera de KONTENIDO.
+                  </p>
                 </div>
               </>
             ) : (

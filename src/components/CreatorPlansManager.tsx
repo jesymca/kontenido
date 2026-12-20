@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { saveSubscriptionPlanAction, deleteSubscriptionPlanAction } from "@/actions/creator";
+import { validateNoExternalContact } from "@/lib/contentFilter";
 import { Plus, Trash2, Edit3, Calendar, Coins, Check, AlertCircle, Sparkles } from "lucide-react";
 
 interface Plan {
@@ -27,11 +28,28 @@ export default function CreatorPlansManager({ plans, managedCreatorId }: Props) 
 
   const handleSave = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
-    setLoading(true);
     setError(null);
     setSuccess(false);
 
     const formData = new FormData(e.currentTarget);
+    const nameCheck = validateNoExternalContact(
+      formData.get("name") as string,
+      "El nombre del plan"
+    );
+    if (!nameCheck.valid) {
+      setError(nameCheck.error || "Contenido no permitido en el nombre del plan.");
+      return;
+    }
+    const descCheck = validateNoExternalContact(
+      formData.get("description") as string,
+      "La descripción del plan"
+    );
+    if (!descCheck.valid) {
+      setError(descCheck.error || "Contenido no permitido en la descripción del plan.");
+      return;
+    }
+
+    setLoading(true);
     if (managedCreatorId) {
       formData.set("managedCreatorId", managedCreatorId);
     }

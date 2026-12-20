@@ -39,6 +39,7 @@ import {
   type IdentityGenderValue,
 } from "@/lib/countries";
 import { uploadFileToR2, cloneFileIntoMemory } from "@/lib/uploadClient";
+import { validateNoExternalContact } from "@/lib/contentFilter";
 
 export interface MyKomestiblePhotoItem {
   id: string;
@@ -185,9 +186,21 @@ export default function KomestibleHub({
   };
 
   const handlePhotoUpload = async (file: File) => {
-    setUploading(true);
     setUploadError(null);
     setUploadSuccess(null);
+
+    if (caption.trim()) {
+      const captionCheck = validateNoExternalContact(
+        caption,
+        "La descripción de la foto"
+      );
+      if (!captionCheck.valid) {
+        setUploadError(captionCheck.error || "Contenido no permitido en la descripción.");
+        return;
+      }
+    }
+
+    setUploading(true);
 
     try {
       const uploaded = await uploadFileToR2(file, "komestible");

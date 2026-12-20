@@ -1082,6 +1082,9 @@ export default function CreatorChatRoom({
                       )}
                     </button>
                   </div>
+                  <p className="text-[10px] text-slate-500 px-1">
+                    Por seguridad, no compartas teléfonos, Telegram, Instagram, TikTok, correos ni enlaces fuera de KONTENIDO.
+                  </p>
                 </form>
               )}
             </>

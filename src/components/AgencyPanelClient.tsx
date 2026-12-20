@@ -23,6 +23,10 @@ import {
   updateAgencySettingsAction,
   createAgencyCreatorAction,
 } from "@/actions/agency";
+import {
+  validateNoExternalContact,
+  validateUsernameNoExternalContact,
+} from "@/lib/contentFilter";
 import UsernameAvailabilityInput from "@/components/UsernameAvailabilityInput";
 import {
   CREATOR_CATEGORIES,
@@ -88,9 +92,26 @@ export default function AgencyPanelClient({ agency, creators }: Props) {
 
   const handleSaveAgency = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
-    setSavingAgency(true);
     setAgencyErr(null);
     setAgencyMsg(null);
+
+    const nameCheck = validateNoExternalContact(agencyName, "El nombre de la agencia");
+    if (!nameCheck.valid) {
+      setAgencyErr(nameCheck.error || "Contenido no permitido.");
+      return;
+    }
+    const descCheck = validateNoExternalContact(agencyDesc, "La descripción de la agencia");
+    if (!descCheck.valid) {
+      setAgencyErr(descCheck.error || "Contenido no permitido.");
+      return;
+    }
+    const badgeCheck = validateNoExternalContact(badgeText, "El texto del badge");
+    if (!badgeCheck.valid) {
+      setAgencyErr(badgeCheck.error || "Contenido no permitido.");
+      return;
+    }
+
+    setSavingAgency(true);
 
     const formData = new FormData();
     formData.set("agencyId", agency.id);
@@ -117,11 +138,31 @@ export default function AgencyPanelClient({ agency, creators }: Props) {
 
   const handleCreateCreator = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
-    setCreatingCreator(true);
     setCreatorErr(null);
     setCreatorSuccess(null);
 
     const formData = new FormData(e.currentTarget);
+    const displayNameVal = (formData.get("displayName") as string) || "";
+    const usernameVal = (formData.get("username") as string) || "";
+    const bioVal = (formData.get("bio") as string) || "";
+
+    const userCheck = validateUsernameNoExternalContact(usernameVal);
+    if (!userCheck.valid) {
+      setCreatorErr(userCheck.error || "Usuario no permitido.");
+      return;
+    }
+    const nameCheck = validateNoExternalContact(displayNameVal, "El nombre artístico");
+    if (!nameCheck.valid) {
+      setCreatorErr(nameCheck.error || "Nombre no permitido.");
+      return;
+    }
+    const bioCheck = validateNoExternalContact(bioVal, "La biografía");
+    if (!bioCheck.valid) {
+      setCreatorErr(bioCheck.error || "Biografía no permitida.");
+      return;
+    }
+
+    setCreatingCreator(true);
     formData.set("agencyId", agency.id);
     formData.set("creatorCategory", newCategory);
 
