@@ -14,7 +14,7 @@ import { ensureInteractionsSchema } from "@/lib/db/initInteractions";
 import { ensureKomestibleSchema } from "@/lib/db/initKomestible";
 import { CREATOR_CATEGORIES, getCreatorCategoryMeta, getAgencyBadgeStyle } from "@/lib/creatorCategories";
 import { getCountryMeta, normalizeGenderValue } from "@/lib/countries";
-import { eq, and, desc, sql, inArray } from "drizzle-orm";
+import { eq, ne, and, desc, sql, inArray } from "drizzle-orm";
 import UserLevelBadge from "@/components/UserLevelBadge";
 import {
   Sparkles,
@@ -352,8 +352,7 @@ export default async function HomePage({ searchParams }: HomePageProps) {
   try {
     const publicCreatorBaseWhere = and(
       eq(users.role, "CREATOR"),
-      eq(users.status, "ACTIVE"),
-      eq(profiles.isPublished, 1)
+      ne(users.status, "SUSPENDED")
     );
     const categoryWhere = categoryValues
       ? and(
