@@ -802,7 +802,11 @@ export default function CreatorChatRoom({
                       </div>
                       {needsRecharge && (
                         <Link
-                          href="/cuenta"
+                          href={`/cuenta?tab=recargar&amount=${encodeURIComponent(
+                            String(activePartner.chatPriceKoin ?? 5)
+                          )}&returnTo=${encodeURIComponent(
+                            `/cuenta/mensajes?creator=${activePartner.id}`
+                          )}`}
                           className="px-2.5 py-1 bg-amber-500 text-slate-950 font-black rounded-lg text-[11px] shrink-0"
                         >
                           Recargar KOIN
@@ -862,7 +866,11 @@ export default function CreatorChatRoom({
                       </div>
                       {needsRecharge && (
                         <Link
-                          href="/cuenta"
+                          href={`/cuenta?tab=recargar&amount=${encodeURIComponent(
+                            String(activePartner.chatPriceKoin ?? 5)
+                          )}&returnTo=${encodeURIComponent(
+                            `/cuenta/mensajes?creator=${activePartner.id}`
+                          )}`}
                           className="px-2.5 py-1 bg-amber-500 text-slate-950 font-black rounded-lg text-[11px] shrink-0"
                         >
                           Recargar KOIN

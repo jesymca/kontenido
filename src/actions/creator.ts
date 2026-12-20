@@ -7,22 +7,14 @@ import {
   paymentMethods,
   posts,
   mediaAssets,
-  packages,
-  packageItems,
   auditLog,
-  payouts,
-  wallets,
-  walletTransactions,
-  settings,
   creatorSubscriptionPlans,
-  messages,
   users,
+  banks,
 } from "@/lib/db/schema";
 import { eq, and, ne, inArray } from "drizzle-orm";
 import { copyObjectInR2, BUCKETS } from "@/lib/r2";
 import { revalidatePath } from "next/cache";
-import { getDolarRates } from "@/lib/dolarapi";
-import { getCreatorCommissionTier } from "@/lib/commissions";
 import { validateNoExternalContact } from "@/lib/contentFilter";
 import { resolveCreatorTarget } from "@/lib/creatorTarget";
 import { ensureChatSchema } from "@/lib/db/initChat";
@@ -30,6 +22,8 @@ import { ensureKomestibleSchema } from "@/lib/db/initKomestible";
 import { isVenezuelanUser, normalizeGenderValue, serializeInterestedIn } from "@/lib/countries";
 import { createPostForCreator } from "@/lib/posts";
 import { sendPayoutRequestedEmail, formatPaymentMethodLabel } from "@/lib/email";
+import { requestCreatorPayout, roundKoin } from "@/lib/ledger";
+import { normalizeSafeMediaKey, isForbiddenPrivateKey } from "@/lib/mediaAuth";
 
 const RESERVED_USERNAMES = new Set([
   "admin",
@@ -50,6 +44,8 @@ const RESERVED_USERNAMES = new Set([
   "komestible",
   "koinciden",
 ]);
+
+const ALLOWED_USDT_NETWORKS = new Set(["TRC20", "BEP20", "ERC20", "POLYGON", "SOLANA"]);
 
 /**
  * Valida en tiempo real si un nombre de usuario (enlace de perfil) está disponible
@@ -109,7 +105,6 @@ export async function checkUsernameAvailabilityAction(
     };
   }
 
-  // Generar candidatos inteligentes basados en el nombre propuesto y el nombre para mostrar
   const base = clean.replace(/_+$/, "").slice(0, 20) || "creadora";
   const hintClean = (displayNameHint || "")
     .toLowerCase()
@@ -190,7 +185,14 @@ export async function updateProfileAction(formData: FormData) {
     .replace(/[^a-z0-9_]/g, "");
   const bio = (formData.get("bio") as string)?.trim();
   const priceRaw = formData.get("subscriptionPriceKoin") as string;
-  const subscriptionPriceKoin = parseFloat(priceRaw) || 10.0;
+  const parsedSubPrice = priceRaw !== null && priceRaw !== undefined && String(priceRaw).trim() !== ""
+    ? parseFloat(priceRaw)
+    : 10.0;
+  if (!Number.isFinite(parsedSubPrice) || parsedSubPrice <= 0 || parsedSubPrice > 100_000) {
+    return { error: "El precio de suscripción debe ser mayor a 0 y hasta 100,000 KOIN." };
+  }
+  const subscriptionPriceKoin = roundKoin(parsedSubPrice);
+
   const rawCategory = (formData.get("creatorCategory") as string) || "";
   const normalizedIdentity = normalizeGenderValue(rawCategory);
   if (!normalizedIdentity) {
@@ -211,8 +213,34 @@ export async function updateProfileAction(formData: FormData) {
 
   const isPublished = formData.get("isPublished") === "on" || formData.get("isPublished") === "1" ? 1 : 0;
   const isAiGenerated = formData.get("isAiGenerated") === "on" || formData.get("isAiGenerated") === "1" ? 1 : 0;
-  const avatarKey = (formData.get("avatarKey") as string) || undefined;
-  const bannerKey = (formData.get("bannerKey") as string) || undefined;
+
+  const rawAvatarKey = (formData.get("avatarKey") as string) || undefined;
+  const rawBannerKey = (formData.get("bannerKey") as string) || undefined;
+
+  const validateProfileImageKey = (rawKey?: string): string | undefined | null => {
+    if (!rawKey) return undefined;
+    const safe = normalizeSafeMediaKey(rawKey);
+    if (
+      !safe ||
+      isForbiddenPrivateKey(safe) ||
+      (!safe.startsWith(`creators/${userId}/`) &&
+        !safe.startsWith(`creators/${session.user.id}/`) &&
+        !safe.startsWith(`komestible/${userId}/`))
+    ) {
+      return null;
+    }
+    return safe;
+  };
+
+  const avatarKey = validateProfileImageKey(rawAvatarKey);
+  if (avatarKey === null) {
+    return { error: "Clave de imagen de avatar no autorizada." };
+  }
+  const bannerKey = validateProfileImageKey(rawBannerKey);
+  if (bannerKey === null) {
+    return { error: "Clave de imagen de portada no autorizada." };
+  }
+
   const countryRaw = (formData.get("country") as string)?.trim().toUpperCase();
   const country = countryRaw && /^[A-Z]{2,5}$/.test(countryRaw) ? countryRaw : undefined;
 
@@ -220,7 +248,6 @@ export async function updateProfileAction(formData: FormData) {
     return { error: "El nombre para mostrar es obligatorio." };
   }
 
-  // Bloquear números de teléfono, correos o intentos de contacto externo
   const nameFilter = validateNoExternalContact(displayName, "El nombre para mostrar");
   if (!nameFilter.valid) {
     return { error: nameFilter.error };
@@ -233,7 +260,6 @@ export async function updateProfileAction(formData: FormData) {
   const now = new Date().toISOString();
   let finalUsername = targetCurrentUsername;
 
-  // Si el usuario editó su nombre de usuario (enlace del perfil), validar disponibilidad y actualizar
   if (rawUsername && rawUsername !== targetCurrentUsername) {
     if (rawUsername.length < 3 || rawUsername.length > 30 || !/^[a-z0-9_]+$/.test(rawUsername)) {
       return {
@@ -322,8 +348,14 @@ export async function savePaymentMethodAction(formData: FormData) {
   const currentUser = await db.query.users.findFirst({
     where: eq(users.id, userId),
   });
-  const isVenezuela = isVenezuelanUser(currentUser?.country);
+  if (!currentUser || currentUser.status === "SUSPENDED") {
+    return { error: "Tu cuenta está suspendida." };
+  }
+  if (currentUser.role !== "CREATOR" && currentUser.role !== "SUPER_ADMIN") {
+    return { error: "Solo cuentas de creadora pueden configurar métodos de cobro." };
+  }
 
+  const isVenezuela = isVenezuelanUser(currentUser.country);
   const type = formData.get("type") as "BANK_TRANSFER" | "PAGOMOVIL" | "BINANCE" | "USDT_WALLET";
 
   if (!["BANK_TRANSFER", "PAGOMOVIL", "BINANCE", "USDT_WALLET"].includes(type)) {
@@ -338,7 +370,7 @@ export async function savePaymentMethodAction(formData: FormData) {
   const id = crypto.randomUUID();
 
   if (type === "BANK_TRANSFER") {
-    const bankId = parseInt(formData.get("bankId") as string);
+    const bankId = parseInt(formData.get("bankId") as string, 10);
     const accountNumber = (formData.get("accountNumber") as string)?.trim();
     const accountHolder = (formData.get("accountHolder") as string)?.trim();
     const idDocument = (formData.get("idDocument") as string)?.trim();
@@ -346,25 +378,9 @@ export async function savePaymentMethodAction(formData: FormData) {
     if (!bankId || !accountNumber || !accountHolder || !idDocument) {
       return { error: "Todos los campos de la cuenta bancaria son requeridos." };
     }
-
-    await db.insert(paymentMethods).values({
-      id,
-      creatorId: userId,
-      type,
-      bankId,
-      accountNumber,
-      accountHolder,
-      idDocument,
-      isActive: 1,
-      createdAt: now,
-    });
-  } else if (type === "PAGOMOVIL") {
-    const bankId = parseInt(formData.get("bankId") as string);
-    const phone = (formData.get("phone") as string)?.trim();
-    const idDocument = (formData.get("idDocument") as string)?.trim();
-
-    if (!bankId || !phone || !idDocument) {
-      return { error: "Todos los datos de PagoMóvil son requeridos." };
+    const bankExists = await db.query.banks.findFirst({ where: eq(banks.id, bankId) });
+    if (!bankExists) {
+      return { error: "El banco seleccionado no es válido." };
     }
 
     await db.insert(paymentMethods).values({
@@ -372,14 +388,38 @@ export async function savePaymentMethodAction(formData: FormData) {
       creatorId: userId,
       type,
       bankId,
-      phone,
-      idDocument,
+      accountNumber: accountNumber.slice(0, 40),
+      accountHolder: accountHolder.slice(0, 120),
+      idDocument: idDocument.slice(0, 40),
+      isActive: 1,
+      createdAt: now,
+    });
+  } else if (type === "PAGOMOVIL") {
+    const bankId = parseInt(formData.get("bankId") as string, 10);
+    const phone = (formData.get("phone") as string)?.trim();
+    const idDocument = (formData.get("idDocument") as string)?.trim();
+
+    if (!bankId || !phone || !idDocument) {
+      return { error: "Todos los datos de PagoMóvil son requeridos." };
+    }
+    const bankExists = await db.query.banks.findFirst({ where: eq(banks.id, bankId) });
+    if (!bankExists) {
+      return { error: "El banco seleccionado no es válido." };
+    }
+
+    await db.insert(paymentMethods).values({
+      id,
+      creatorId: userId,
+      type,
+      bankId,
+      phone: phone.slice(0, 30),
+      idDocument: idDocument.slice(0, 40),
       isActive: 1,
       createdAt: now,
     });
   } else if (type === "BINANCE") {
     const binanceEmail = (formData.get("binanceEmail") as string)?.trim();
-    if (!binanceEmail) {
+    if (!binanceEmail || binanceEmail.length > 150) {
       return { error: "Ingresa el correo, Pay ID o billetera USDT de Binance." };
     }
 
@@ -393,8 +433,12 @@ export async function savePaymentMethodAction(formData: FormData) {
     });
   } else if (type === "USDT_WALLET") {
     const walletAddress = (formData.get("binanceEmail") as string)?.trim();
-    const usdtNetwork = (formData.get("usdtNetwork") as string)?.trim() || "TRC20";
-    if (!walletAddress || walletAddress.length < 10) {
+    const rawNet = (formData.get("usdtNetwork") as string)?.trim().toUpperCase() || "TRC20";
+    const usdtNetwork = ALLOWED_USDT_NETWORKS.has(rawNet) ? rawNet : null;
+    if (!usdtNetwork) {
+      return { error: "Red USDT no permitida. Usa TRC20, BEP20, ERC20, POLYGON o SOLANA." };
+    }
+    if (!walletAddress || walletAddress.length < 10 || walletAddress.length > 150) {
       return { error: "Ingresa una dirección de wallet USDT válida." };
     }
 
@@ -419,6 +463,11 @@ export async function savePaymentMethodAction(formData: FormData) {
 export async function deletePaymentMethodAction(paymentMethodId: string) {
   const session = await auth();
   if (!session?.user) return { error: "No autorizado" };
+
+  const currentUser = await db.query.users.findFirst({ where: eq(users.id, session.user.id) });
+  if (!currentUser || currentUser.status === "SUSPENDED") {
+    return { error: "Cuenta no autorizada o suspendida." };
+  }
 
   await db
     .delete(paymentMethods)
@@ -453,17 +502,12 @@ export async function createPostAction(formData: FormData) {
 }
 
 /**
- * Eliminar contenido por parte del Creador:
- * REGLA INQUEBRANTABLE DEL CLIENTE:
- * "CREADOR Podra hacer crud subir y bajar contenido a la plataforma, siempre que va
- * a eliminar un contenido se le debe notificar que no quedara registro en la plataforma
- * pero siempre debe quedar respaldo de dichos archivos"
+ * Eliminar contenido por parte del Creador conservando respaldo permanente.
  */
 export async function deletePostWithBackupAction(postId: string) {
   const session = await auth();
   if (!session?.user) return { error: "No autorizado" };
 
-  // Obtener el post
   const post = await db.query.posts.findFirst({
     where: eq(posts.id, postId),
   });
@@ -477,12 +521,17 @@ export async function deletePostWithBackupAction(postId: string) {
     return { error: "Contenido no encontrado o no autorizado." };
   }
 
-  const userId = target.creatorId;
+  if (post.isDeleted === 1) {
+    return {
+      success: true,
+      message: "El contenido ya había sido retirado de la plataforma.",
+    };
+  }
 
+  const userId = target.creatorId;
   const now = new Date().toISOString();
   const backupArchiveKey = `backups/${userId}/posts/${postId}_deleted_${Date.now()}`;
 
-  // Obtener todos los media assets asociados y respaldarlos
   const assets = await db.query.mediaAssets.findMany({
     where: eq(mediaAssets.postId, postId),
   });
@@ -490,20 +539,17 @@ export async function deletePostWithBackupAction(postId: string) {
   for (const asset of assets) {
     const targetKey = `backups/${userId}/media/${asset.id}_${Date.now()}`;
     try {
-      // Copiar a la carpeta permanente de respaldo en R2
       await copyObjectInR2(BUCKETS.MEDIA, asset.originalKey, BUCKETS.PRIVATE, targetKey);
     } catch (err) {
       console.warn("No se pudo copiar en R2 (puede que no exista el archivo real):", err);
     }
 
-    // Marcar como eliminado en mediaAssets (soft delete)
     await db
       .update(mediaAssets)
       .set({ isDeleted: 1, backupKey: targetKey })
       .where(eq(mediaAssets.id, asset.id));
   }
 
-  // Soft delete en la tabla posts para que desaparezca de la plataforma
   await db
     .update(posts)
     .set({
@@ -514,15 +560,15 @@ export async function deletePostWithBackupAction(postId: string) {
     })
     .where(eq(posts.id, postId));
 
-  // Registrar en bitácora de auditoría
   await db.insert(auditLog).values({
     id: crypto.randomUUID(),
-    actorId: userId,
+    actorId: session.user.id,
     action: "POST_DELETED_WITH_BACKUP",
     entity: "posts",
     entityId: postId,
     meta: JSON.stringify({
       postId,
+      creatorId: userId,
       title: post.title,
       backupArchiveKey,
       mediaCount: assets.length,
@@ -543,11 +589,8 @@ export async function deletePostWithBackupAction(postId: string) {
 }
 
 /**
- * Solicitar retiro de fondos en Bolívares (VES)
- * Calcula la comisión escalonada según el status/monto general de la creadora (10%, 15%, 20%),
- * consulta el valor paralelo en tiempo real de la API https://ve.dolarapi.com/v1/dolares/,
- * congela la tasa y el monto en Bolívares que debe esperar en su cuenta bancaria,
- * y coloca el retiro en estado "PENDING" ("EN ESPERA") hasta aprobación por SUPER_ADMIN.
+ * Solicitar retiro de fondos (VES para Venezuela / USDT para Internacional)
+ * Ejecución atómica con protección TOCTOU contra doble retiro.
  */
 export async function requestPayoutAction(formData: FormData) {
   await ensureKomestibleSchema();
@@ -556,141 +599,31 @@ export async function requestPayoutAction(formData: FormData) {
     return { error: "No autorizado. Solo creadoras de contenido pueden solicitar retiros." };
   }
 
-  const userId = session.user.id;
-  const amountKoin = parseFloat(formData.get("amountKoin") as string);
-  const paymentMethodId = (formData.get("paymentMethodId") as string)?.trim();
+  const amountKoinRaw = (formData.get("amountKoin") as string) ?? "";
+  const paymentMethodId = (formData.get("paymentMethodId") as string) ?? "";
 
-  if (isNaN(amountKoin) || amountKoin <= 0) {
-    return { error: "Por favor ingresa un monto válido a retirar." };
-  }
-
-  if (amountKoin < 5) {
-    return { error: "El monto mínimo para solicitar retiro es de 5.00 KOIN." };
-  }
-
-  if (!paymentMethodId) {
-    return { error: "Debes seleccionar un método de cobro configurado." };
-  }
-
-  // 1. Verificar billetera y saldo disponible
-  const wallet = await db.query.wallets.findFirst({
-    where: eq(wallets.userId, userId),
-  });
-
-  if (!wallet || wallet.balanceKoin < amountKoin) {
-    return {
-      error: `Saldo insuficiente. Tu saldo disponible para retirar es de ${wallet?.balanceKoin?.toFixed(2) || "0.00"} KOIN.`,
-    };
-  }
-
-  // 2. Verificar que el método de pago pertenezca a la creadora y esté activo
-  const method = await db.query.paymentMethods.findFirst({
-    where: and(eq(paymentMethods.id, paymentMethodId), eq(paymentMethods.creatorId, userId)),
-    with: { bank: true },
-  });
-
-  if (!method || method.isActive !== 1) {
-    return { error: "El método de cobro seleccionado no es válido o está inactivo." };
-  }
-
-  // 3. Consultar configuraciones y país del usuario
-  const currentUser = await db.query.users.findFirst({
-    where: eq(users.id, userId),
-  });
-  const isVenezuela = isVenezuelanUser(currentUser?.country);
-  const isCryptoMethod = method.type === "BINANCE" || method.type === "USDT_WALLET";
-
-  if (!isVenezuela && !isCryptoMethod) {
-    return {
-      error: "Para cuentas internacionales fuera de Venezuela, el retiro debe realizarse mediante Binance o Wallet USDT.",
-    };
-  }
-
-  const allSettings = await db.query.settings.findMany();
-  const settingsMap = new Map(allSettings.map((s) => [s.key, s.value]));
-  const fallbackRate = parseFloat(settingsMap.get("fallback_usd_ves_rate") || "1030.88");
-
-  const tierInfo = getCreatorCommissionTier(wallet.totalEarnedKoin || 0, settingsMap, currentUser?.level);
-
-  // 4. Calcular desglose en KOIN y (si es Venezuela en Bs.) consultar DolarApi
-  const feeKoin = Number(((amountKoin * tierInfo.feePct) / 100).toFixed(2));
-  const netKoin = Number((amountKoin - feeKoin).toFixed(2));
-
-  let tasaParalelo: number | null = null;
-  let amountVes: number | null = null;
-
-  if (isVenezuela && !isCryptoMethod) {
-    const dolarInfo = await getDolarRates(fallbackRate);
-    tasaParalelo = dolarInfo.paralelo;
-    amountVes = Number((netKoin * tasaParalelo).toFixed(2));
-  } else if (isVenezuela && method.type === "BINANCE") {
-    // Mantiene compatibilidad de referencia Bs. si la creadora venezolana usa Binance,
-    // mientras las cuentas internacionales operan 100% directo en USDT sin tasa VES.
-    const dolarInfo = await getDolarRates(fallbackRate);
-    tasaParalelo = dolarInfo.paralelo;
-    amountVes = Number((netKoin * tasaParalelo).toFixed(2));
-  }
-
-  const now = new Date().toISOString();
-  const payoutId = crypto.randomUUID();
-
-  // 6. Descontar saldo de la billetera de la creadora de inmediato para evitar doble gasto
-  await db
-    .update(wallets)
-    .set({
-      balanceKoin: Number((wallet.balanceKoin - amountKoin).toFixed(2)),
-      updatedAt: now,
-    })
-    .where(eq(wallets.userId, userId));
-
-  // 7. Crear el registro en payouts en estado "PENDING" ("EN ESPERA")
-  await db.insert(payouts).values({
-    id: payoutId,
-    creatorId: userId,
-    periodStart: now,
-    periodEnd: now,
-    grossKoin: amountKoin,
-    feeKoin,
-    netKoin,
-    feePct: tierInfo.feePct,
-    usdRateVes: tasaParalelo,
-    amountVes,
+  const result = await requestCreatorPayout({
+    userId: session.user.id,
+    amountKoinRaw,
     paymentMethodId,
-    status: "PENDING",
-    createdAt: now,
   });
 
-  // 8. Registrar movimiento en la billetera
-  const txNotes =
-    amountVes && tasaParalelo
-      ? `Retiro en Bolívares en espera. Tasa Paralelo: Bs. ${tasaParalelo.toFixed(2)} / USD. Esperado en banco: Bs. ${amountVes.toLocaleString("es-VE", { minimumFractionDigits: 2 })}`
-      : `Retiro directo en USDT en espera. Neto a recibir: $${netKoin.toFixed(2)} USDT (${method.type === "USDT_WALLET" ? method.usdtNetwork || "USDT" : "Binance"})`;
+  if ("error" in result) {
+    return { error: result.error };
+  }
 
-  await db.insert(walletTransactions).values({
-    id: crypto.randomUUID(),
-    userId,
-    type: "CREATOR_PAYOUT",
-    amountKoin: -amountKoin,
-    amountUsdt: netKoin,
-    reference: `RETIRO-${payoutId.slice(0, 8).toUpperCase()}`,
-    status: "PENDING",
-    notes: txNotes,
-    createdAt: now,
-  });
-
-  // 9. Notificar por correo a la creadora que su solicitud de retiro fue recibida
-  if (currentUser?.email) {
+  if (result.creatorEmail) {
     await sendPayoutRequestedEmail({
-      to: currentUser.email,
-      username: currentUser.username,
-      payoutId,
-      grossKoin: amountKoin,
-      feeKoin,
-      feePct: tierInfo.feePct,
-      netKoin,
-      amountVes,
-      usdRateVes: tasaParalelo,
-      paymentMethodLabel: formatPaymentMethodLabel(method),
+      to: result.creatorEmail,
+      username: result.creatorUsername,
+      payoutId: result.payoutId,
+      grossKoin: Number(amountKoinRaw),
+      feeKoin: result.feeKoin,
+      feePct: result.feePct,
+      netKoin: result.netKoin,
+      amountVes: result.amountVes,
+      usdRateVes: result.tasaParalelo,
+      paymentMethodLabel: formatPaymentMethodLabel(result.method),
     }).catch((err) => console.error("Aviso correo solicitud de retiro:", err));
   }
 
@@ -700,20 +633,17 @@ export async function requestPayoutAction(formData: FormData) {
 
   return {
     success: true,
-    message:
-      amountVes !== null
-        ? `Solicitud de retiro enviada exitosamente. Tu solicitud está EN ESPERA de liquidación por el Administrador. Recibirás aproximadamente Bs. ${amountVes.toLocaleString("es-VE", { minimumFractionDigits: 2 })} en tu cuenta bancaria.`
-        : `Solicitud de retiro en USDT enviada exitosamente. Tu solicitud está EN ESPERA de liquidación por el Administrador. Recibirás $${netKoin.toFixed(2)} USDT en tu cuenta configurada.`,
-    payoutId,
-    amountVes,
-    netKoin,
-    tasaParalelo,
+    message: result.message,
+    payoutId: result.payoutId,
+    amountVes: result.amountVes,
+    netKoin: result.netKoin,
+    tasaParalelo: result.tasaParalelo,
   };
 }
 
 /**
  * Guardar o actualizar un Plan de Suscripción de la Creadora (Hasta 3 planes)
- * Permite configurar precio y duración en días (ej: 30 días, 90 días, 180 días)
+ * Valida propiedad de `planId` para prevenir IDOR entre creadoras.
  */
 export async function saveSubscriptionPlanAction(formData: FormData) {
   const session = await auth();
@@ -730,18 +660,20 @@ export async function saveSubscriptionPlanAction(formData: FormData) {
   }
 
   const userId = target.creatorId;
-  const planId = (formData.get("planId") as string) || crypto.randomUUID();
+  const rawPlanId = (formData.get("planId") as string)?.trim();
+  const planId = rawPlanId || crypto.randomUUID();
   const name = (formData.get("name") as string)?.trim();
   const priceRaw = formData.get("priceKoin") as string;
-  const priceKoin = parseFloat(priceRaw);
+  const parsedPrice = parseFloat(priceRaw);
   const durationRaw = formData.get("durationDays") as string;
-  const durationDays = parseInt(durationRaw) || 30;
+  const durationDays = parseInt(durationRaw, 10) || 30;
   const description = (formData.get("description") as string)?.trim();
-  const orderIndex = parseInt((formData.get("orderIndex") as string) || "1");
+  const orderIndex = parseInt((formData.get("orderIndex") as string) || "1", 10);
 
-  if (!name || isNaN(priceKoin) || priceKoin <= 0) {
-    return { error: "El nombre y un precio válido en KOIN son requeridos." };
+  if (!name || !Number.isFinite(parsedPrice) || parsedPrice <= 0 || parsedPrice > 100_000) {
+    return { error: "El nombre y un precio válido en KOIN (> 0 y <= 100,000) son requeridos." };
   }
+  const priceKoin = roundKoin(parsedPrice);
 
   const planNameFilter = validateNoExternalContact(name, "El nombre del plan");
   if (!planNameFilter.valid) {
@@ -752,8 +684,17 @@ export async function saveSubscriptionPlanAction(formData: FormData) {
     return { error: planDescFilter.error };
   }
 
-  if (durationDays < 1) {
-    return { error: "La duración debe ser de al menos 1 día." };
+  if (!Number.isInteger(durationDays) || durationDays < 1 || durationDays > 3650) {
+    return { error: "La duración debe estar entre 1 y 3650 días." };
+  }
+
+  if (rawPlanId) {
+    const existingPlan = await db.query.creatorSubscriptionPlans.findFirst({
+      where: eq(creatorSubscriptionPlans.id, rawPlanId),
+    });
+    if (existingPlan && existingPlan.creatorId !== userId) {
+      return { error: "No tienes permiso para modificar este plan de suscripción." };
+    }
   }
 
   const now = new Date().toISOString();

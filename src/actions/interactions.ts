@@ -24,6 +24,17 @@ export async function toggleProfileLikeAction(creatorId: string) {
 
   await ensureInteractionsSchema();
 
+  const [actor, targetCreator] = await Promise.all([
+    db.query.users.findFirst({ where: eq(users.id, userId), columns: { status: true } }),
+    db.query.users.findFirst({ where: eq(users.id, creatorId), columns: { status: true } }),
+  ]);
+  if (!actor || actor.status === "SUSPENDED") {
+    return { error: "Tu cuenta está suspendida." };
+  }
+  if (!targetCreator || targetCreator.status === "SUSPENDED") {
+    return { error: "Perfil no disponible." };
+  }
+
   // Verificar si ya le dio like
   const existingLike = await db.query.profileLikes.findFirst({
     where: and(

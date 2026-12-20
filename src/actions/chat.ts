@@ -5,9 +5,6 @@ import { db } from "@/lib/db";
 import {
   users,
   profiles,
-  wallets,
-  walletTransactions,
-  purchases,
   messages,
   messageMedia,
   chatPasses,
@@ -15,7 +12,9 @@ import {
 import { ensureChatSchema } from "@/lib/db/initChat";
 import { resolveCreatorTarget } from "@/lib/creatorTarget";
 import { validateNoExternalContact } from "@/lib/contentFilter";
-import { eq, and, or, gt, asc, sql } from "drizzle-orm";
+import { purchaseChatAccess, unlockMessage, runAtomicTx, roundKoin } from "@/lib/ledger";
+import { normalizeSafeMediaKey, isForbiddenPrivateKey } from "@/lib/mediaAuth";
+import { eq, and, or, gt, asc } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 
 export interface ChatMediaInput {
@@ -115,8 +114,8 @@ export async function updateCreatorChatSettingsAction(input: {
   const priceKoin = Number(input.priceKoin);
   const durationValue = Math.floor(Number(input.durationValue));
 
-  if (!Number.isFinite(priceKoin) || priceKoin <= 0) {
-    return { error: "La tarifa del chat debe ser mayor a 0 KOIN." };
+  if (!Number.isFinite(priceKoin) || priceKoin <= 0 || priceKoin > 100_000) {
+    return { error: "La tarifa del chat debe ser mayor a 0 y hasta 100,000 KOIN." };
   }
 
   if (!Number.isFinite(durationValue) || durationValue < 1) {
@@ -135,7 +134,7 @@ export async function updateCreatorChatSettingsAction(input: {
   await db
     .update(profiles)
     .set({
-      chatPriceKoin: Math.round(priceKoin * 100) / 100,
+      chatPriceKoin: roundKoin(priceKoin),
       chatDurationHours: durationHours,
       updatedAt: now,
     })
@@ -148,7 +147,7 @@ export async function updateCreatorChatSettingsAction(input: {
 
   return {
     success: true,
-    chatPriceKoin: Math.round(priceKoin * 100) / 100,
+    chatPriceKoin: roundKoin(priceKoin),
     chatDurationHours: durationHours,
   };
 }
@@ -164,142 +163,45 @@ export async function purchaseChatAccessAction(creatorId: string) {
     return { error: "Debes iniciar sesión para desbloquear el chat." };
   }
 
-  const buyerId = session.user.id;
-  if (buyerId === creatorId) {
-    return { error: "No puedes comprar acceso al chat contigo mismo." };
-  }
-
-  const creator = await db.query.users.findFirst({
-    where: eq(users.id, creatorId),
-    with: { profile: true },
+  const result = await purchaseChatAccess({
+    buyerId: session.user.id,
+    creatorId,
   });
 
-  if (!creator) {
-    return { error: "Creadora no encontrada." };
-  }
-
-  const now = new Date();
-  const nowIso = now.toISOString();
-
-  // Verificar si ya tiene un pase activo
-  const activePass = await db.query.chatPasses.findFirst({
-    where: and(
-      eq(chatPasses.buyerId, buyerId),
-      eq(chatPasses.creatorId, creatorId),
-      eq(chatPasses.status, "ACTIVE"),
-      gt(chatPasses.endsAt, nowIso)
-    ),
-  });
-
-  if (activePass) {
+  if ("error" in result) {
     return {
-      success: true,
-      alreadyActive: true,
-      endsAt: activePass.endsAt,
+      error: result.error,
+      needsRecharge: result.needsRecharge,
     };
   }
-
-  const priceKoin = creator.profile?.chatPriceKoin ?? 5.0;
-  const durationHours = creator.profile?.chatDurationHours ?? 168;
-
-  const buyerWallet = await db.query.wallets.findFirst({
-    where: eq(wallets.userId, buyerId),
-  });
-
-  if (!buyerWallet || buyerWallet.balanceKoin < priceKoin) {
-    return {
-      error: `Saldo insuficiente. Necesitas ${priceKoin.toFixed(2)} KOIN para habilitar el chat. Tu saldo actual es ${(buyerWallet?.balanceKoin ?? 0).toFixed(2)} KOIN.`,
-      needsRecharge: true,
-    };
-  }
-
-  const endsAt = new Date(now.getTime() + durationHours * 60 * 60 * 1000).toISOString();
-  const passId = crypto.randomUUID();
-
-  // 1. Debitar de la billetera del comprador
-  await db
-    .update(wallets)
-    .set({
-      balanceKoin: sql`${wallets.balanceKoin} - ${priceKoin}`,
-      updatedAt: nowIso,
-    })
-    .where(eq(wallets.userId, buyerId));
-
-  // 2. Acreditar ganancias a la creadora
-  const creatorWallet = await db.query.wallets.findFirst({
-    where: eq(wallets.userId, creatorId),
-  });
-  if (creatorWallet) {
-    await db
-      .update(wallets)
-      .set({
-        totalEarnedKoin: sql`${wallets.totalEarnedKoin} + ${priceKoin}`,
-        updatedAt: nowIso,
-      })
-      .where(eq(wallets.userId, creatorId));
-  } else {
-    await db.insert(wallets).values({
-      userId: creatorId,
-      balanceKoin: 0,
-      totalSpentUsd: 0,
-      totalEarnedKoin: priceKoin,
-      updatedAt: nowIso,
-    });
-  }
-
-  // 3. Crear pase de chat
-  await db.insert(chatPasses).values({
-    id: passId,
-    buyerId,
-    creatorId,
-    priceKoinSnapshot: priceKoin,
-    durationHours,
-    startsAt: nowIso,
-    endsAt,
-    status: "ACTIVE",
-    createdAt: nowIso,
-  });
-
-  // 4. Registrar compra y transacción
-  await db.insert(purchases).values({
-    id: crypto.randomUUID(),
-    buyerId,
-    creatorId,
-    itemType: "CHAT_ACCESS",
-    itemId: passId,
-    priceKoin,
-    status: "COMPLETED",
-    createdAt: nowIso,
-  });
-
-  await db.insert(walletTransactions).values({
-    id: crypto.randomUUID(),
-    userId: buyerId,
-    type: "PURCHASE",
-    amountKoin: priceKoin,
-    reference: `CHAT_${creatorId.slice(0, 8)}`,
-    status: "CONFIRMED",
-    notes: `Pase de chat con @${creator.username} (${durationHours}h)`,
-    createdAt: nowIso,
-    confirmedAt: nowIso,
-  });
 
   revalidatePath("/cuenta/mensajes");
   revalidatePath("/panel/mensajes");
-  revalidatePath(`/${creator.username}`);
+  revalidatePath("/panel/pagos");
+  if (result.creatorUsername) {
+    revalidatePath(`/${result.creatorUsername}`);
+  }
+
+  if (result.alreadyActive) {
+    return {
+      success: true,
+      alreadyActive: true,
+      endsAt: result.endsAt,
+    };
+  }
 
   return {
     success: true,
-    passId,
-    endsAt,
-    durationHours,
+    passId: result.passId,
+    endsAt: result.endsAt,
+    durationHours: result.durationHours,
   };
 }
 
 /**
  * Enviar mensaje 1 a 1 con soporte para:
  * - Verificación de pase de chat pagado cuando un comprador escribe a una creadora
- * - Adjuntar 1 o más fotos o 1 o más videos
+ * - Adjuntar 1 o más fotos o 1 o más videos (validando pertenencia de la clave R2)
  * - Configurar precio PPV en KOIN (ej: 1, 1.5, 3...) o gratuito (0)
  */
 export async function sendChatMessageAction(input: {
@@ -342,6 +244,9 @@ export async function sendChatMessageAction(input: {
   if (!senderUser || !receiverUser) {
     return { error: "Usuario no encontrado." };
   }
+  if (senderUser.status === "SUSPENDED" || receiverUser.status === "SUSPENDED") {
+    return { error: "No es posible enviar mensajes a o desde una cuenta suspendida." };
+  }
 
   // Verificar si el remitente es comprador escribiendo a una creadora
   const isSenderCreatorOrAdmin =
@@ -369,12 +274,12 @@ export async function sendChatMessageAction(input: {
 
   // Solo las creadoras (o admin) pueden enviar packs multimedia de pago (PPV)
   let priceKoin = 0;
-  if (isSenderCreatorOrAdmin && input.priceKoin && Number(input.priceKoin) > 0) {
+  if (isSenderCreatorOrAdmin && input.priceKoin !== undefined && input.priceKoin !== null && Number(input.priceKoin) !== 0) {
     const parsedPrice = Number(input.priceKoin);
-    if (!Number.isFinite(parsedPrice) || parsedPrice < 0.1) {
-      return { error: "El precio PPV debe ser de al menos 0.1 KOIN." };
+    if (!Number.isFinite(parsedPrice) || parsedPrice < 0.1 || parsedPrice > 100_000) {
+      return { error: "El precio PPV debe ser de al menos 0.1 KOIN y menor a 100,000 KOIN." };
     }
-    priceKoin = Math.round(parsedPrice * 100) / 100;
+    priceKoin = roundKoin(parsedPrice);
   }
 
   if (content) {
@@ -384,41 +289,61 @@ export async function sendChatMessageAction(input: {
     }
   }
 
+  // Validar que las claves de medios adjuntos pertenezcan al remitente o a su agencia gestora
+  const sanitizedMedia: Array<ChatMediaInput & { safeKey: string }> = [];
+  for (const item of mediaItems) {
+    const safeKey = normalizeSafeMediaKey(item?.mediaKey || "");
+    if (
+      !safeKey ||
+      isForbiddenPrivateKey(safeKey) ||
+      (!safeKey.startsWith(`creators/${senderId}/chat/`) &&
+        !safeKey.startsWith(`creators/${session.user.id}/chat/`))
+    ) {
+      return { error: "Clave de archivo multimedia no autorizada para este chat." };
+    }
+    sanitizedMedia.push({
+      ...item,
+      safeKey,
+      mediaType: item.mediaType === "VIDEO" ? "VIDEO" : "IMAGE",
+    });
+  }
+
   const now = new Date().toISOString();
   const msgId = crypto.randomUUID();
-  const firstMedia = mediaItems[0];
+  const firstMedia = sanitizedMedia[0];
 
   const fallbackContent =
-    mediaItems.length > 0
-      ? mediaItems.length === 1
+    sanitizedMedia.length > 0
+      ? sanitizedMedia.length === 1
         ? firstMedia.mediaType === "VIDEO"
           ? "Video exclusivo"
           : "Foto exclusiva"
-        : `Pack multimedia (${mediaItems.length} archivos)`
+        : `Pack multimedia (${sanitizedMedia.length} archivos)`
       : "Mensaje";
 
-  await db.insert(messages).values({
-    id: msgId,
-    senderId,
-    receiverId,
-    content: content || fallbackContent,
-    mediaKey: firstMedia?.mediaKey || null,
-    mediaType: firstMedia?.mediaType || null,
-    priceKoin,
-    isUnlocked: priceKoin > 0 ? 0 : 1,
-    isRead: 0,
-    createdAt: now,
-  });
-
   const insertedMedia: SerializedMessageMedia[] = [];
-  if (mediaItems.length > 0) {
-    for (let i = 0; i < mediaItems.length; i++) {
-      const item = mediaItems[i];
+
+  await runAtomicTx(async (tx) => {
+    await tx.insert(messages).values({
+      id: msgId,
+      senderId,
+      receiverId,
+      content: content || fallbackContent,
+      mediaKey: firstMedia?.safeKey || null,
+      mediaType: firstMedia?.mediaType || null,
+      priceKoin,
+      isUnlocked: priceKoin > 0 ? 0 : 1,
+      isRead: 0,
+      createdAt: now,
+    });
+
+    for (let i = 0; i < sanitizedMedia.length; i++) {
+      const item = sanitizedMedia[i];
       const itemId = crypto.randomUUID();
-      await db.insert(messageMedia).values({
+      await tx.insert(messageMedia).values({
         id: itemId,
         messageId: msgId,
-        mediaKey: item.mediaKey,
+        mediaKey: item.safeKey,
         mediaType: item.mediaType,
         mimeType: item.mimeType || null,
         sizeBytes: item.sizeBytes || null,
@@ -427,12 +352,12 @@ export async function sendChatMessageAction(input: {
       });
       insertedMedia.push({
         id: itemId,
-        mediaKey: item.mediaKey,
+        mediaKey: item.safeKey,
         mediaType: item.mediaType,
         sortOrder: i,
       });
     }
-  }
+  });
 
   revalidatePath("/panel/mensajes");
   revalidatePath("/cuenta/mensajes");
@@ -444,7 +369,7 @@ export async function sendChatMessageAction(input: {
       senderId,
       receiverId,
       content: content || fallbackContent,
-      mediaKey: firstMedia?.mediaKey || null,
+      mediaKey: firstMedia?.safeKey || null,
       mediaType: firstMedia?.mediaType || null,
       mediaItems: insertedMedia,
       priceKoin,
@@ -467,111 +392,25 @@ export async function unlockMessageAction(messageId: string) {
   }
 
   const buyerId = session.user.id;
-
-  const msg = await db.query.messages.findFirst({
-    where: eq(messages.id, messageId),
-    with: {
-      media: true,
-    },
-  });
-
-  if (!msg) {
-    return { error: "Mensaje no encontrado." };
-  }
-
-  if (msg.receiverId !== buyerId) {
-    return { error: "No tienes permiso para desbloquear este mensaje." };
-  }
-
-  if (msg.priceKoin <= 0 || msg.isUnlocked === 1) {
-    return {
-      success: true,
-      message: serializeMessageForViewer(msg, buyerId),
-    };
-  }
-
-  const buyerWallet = await db.query.wallets.findFirst({
-    where: eq(wallets.userId, buyerId),
-  });
-
-  if (!buyerWallet || buyerWallet.balanceKoin < msg.priceKoin) {
-    return {
-      error: `Saldo insuficiente. Necesitas ${msg.priceKoin.toFixed(2)} KOIN. Tu saldo es ${(buyerWallet?.balanceKoin ?? 0).toFixed(2)} KOIN.`,
-      needsRecharge: true,
-    };
-  }
-
-  const nowIso = new Date().toISOString();
-
-  // 1. Debitar del comprador
-  await db
-    .update(wallets)
-    .set({
-      balanceKoin: sql`${wallets.balanceKoin} - ${msg.priceKoin}`,
-      updatedAt: nowIso,
-    })
-    .where(eq(wallets.userId, buyerId));
-
-  // 2. Acreditar a la creadora
-  const creatorWallet = await db.query.wallets.findFirst({
-    where: eq(wallets.userId, msg.senderId),
-  });
-  if (creatorWallet) {
-    await db
-      .update(wallets)
-      .set({
-        totalEarnedKoin: sql`${wallets.totalEarnedKoin} + ${msg.priceKoin}`,
-        updatedAt: nowIso,
-      })
-      .where(eq(wallets.userId, msg.senderId));
-  } else {
-    await db.insert(wallets).values({
-      userId: msg.senderId,
-      balanceKoin: 0,
-      totalSpentUsd: 0,
-      totalEarnedKoin: msg.priceKoin,
-      updatedAt: nowIso,
-    });
-  }
-
-  // 3. Marcar mensaje como desbloqueado
-  await db
-    .update(messages)
-    .set({ isUnlocked: 1 })
-    .where(eq(messages.id, messageId));
-
-  // 4. Registrar compra y transacción
-  await db.insert(purchases).values({
-    id: crypto.randomUUID(),
+  const result = await unlockMessage({
     buyerId,
-    creatorId: msg.senderId,
-    itemType: "MESSAGE_PPV",
-    itemId: messageId,
-    priceKoin: msg.priceKoin,
-    status: "COMPLETED",
-    createdAt: nowIso,
+    messageId,
   });
 
-  await db.insert(walletTransactions).values({
-    id: crypto.randomUUID(),
-    userId: buyerId,
-    type: "PURCHASE",
-    amountKoin: msg.priceKoin,
-    reference: `MSG_${messageId.slice(0, 8)}`,
-    status: "CONFIRMED",
-    notes: `Desbloqueo de contenido en chat (${msg.priceKoin} KOIN)`,
-    createdAt: nowIso,
-    confirmedAt: nowIso,
-  });
-
-  const updatedMsg = { ...msg, isUnlocked: 1 };
+  if ("error" in result) {
+    return {
+      error: result.error,
+      needsRecharge: result.needsRecharge,
+    };
+  }
 
   revalidatePath("/cuenta/mensajes");
   revalidatePath("/panel/mensajes");
+  revalidatePath("/panel/pagos");
 
   return {
     success: true,
-    message: serializeMessageForViewer(updatedMsg, buyerId),
+    message: serializeMessageForViewer(result.messageRow, buyerId),
   };
 }
 
@@ -594,6 +433,11 @@ export async function getConversationMessagesAction(
     const target = await resolveCreatorTarget(session.user, managedCreatorId);
     if (!target.ok) return { error: target.error };
     userId = target.creatorId;
+  } else {
+    const dbUser = await db.query.users.findFirst({ where: eq(users.id, userId) });
+    if (!dbUser || dbUser.status === "SUSPENDED") {
+      return { error: "Cuenta no autorizada o suspendida." };
+    }
   }
 
   const rows = await db.query.messages.findMany({

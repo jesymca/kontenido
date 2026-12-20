@@ -1,8 +1,8 @@
 "use client";
 
 import { useState } from "react";
-import { processPayoutAction } from "@/actions/admin";
-import { Check, DollarSign, Wallet, Landmark, Smartphone, Coins, ArrowRight, ShieldCheck, Clock, CheckCircle2, Hash } from "lucide-react";
+import { processPayoutAction, rejectPayoutAction } from "@/actions/admin";
+import { Check, DollarSign, Wallet, Landmark, Smartphone, Coins, ArrowRight, ShieldCheck, Clock, CheckCircle2, Hash, XCircle } from "lucide-react";
 import { formatBs } from "@/lib/dolarapi";
 import { formatKoin } from "@/lib/utils";
 import { getCountryMeta, isVenezuelanUser } from "@/lib/countries";
@@ -59,6 +59,8 @@ interface Props {
 export default function AdminPayoutsList({ payouts, paymentMethods }: Props) {
   const [loadingId, setLoadingId] = useState<string | null>(null);
   const [activeModalPayout, setActiveModalPayout] = useState<PayoutItem | null>(null);
+  const [rejectModalPayout, setRejectModalPayout] = useState<PayoutItem | null>(null);
+  const [rejectReason, setRejectReason] = useState("");
 
   const handlePay = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
@@ -79,6 +81,32 @@ export default function AdminPayoutsList({ payouts, paymentMethods }: Props) {
       window.location.reload();
     } catch (err) {
       alert("Error procesando pago.");
+      setLoadingId(null);
+    }
+  };
+
+  const handleReject = async (e: React.FormEvent<HTMLFormElement>) => {
+    e.preventDefault();
+    if (!rejectModalPayout) return;
+    const cleanReason = rejectReason.trim();
+    if (cleanReason.length < 3) {
+      alert("Ingresa un motivo de rechazo (mínimo 3 caracteres).");
+      return;
+    }
+
+    setLoadingId(rejectModalPayout.id);
+    try {
+      const res = await rejectPayoutAction(rejectModalPayout.id, cleanReason);
+      if (res.error) {
+        alert(res.error);
+        setLoadingId(null);
+        return;
+      }
+      setRejectModalPayout(null);
+      setRejectReason("");
+      window.location.reload();
+    } catch {
+      alert("Error rechazando retiro.");
       setLoadingId(null);
     }
   };
@@ -109,10 +137,15 @@ export default function AdminPayoutsList({ payouts, paymentMethods }: Props) {
                         <CheckCircle2 className="w-3 h-3" />
                         PAGADO CON ÉXITO
                       </span>
+                    ) : p.status === "FAILED" ? (
+                      <span className="px-2.5 py-0.5 rounded-full text-[10px] font-black bg-red-500/20 text-red-400 border border-red-500/30 flex items-center gap-1">
+                        <XCircle className="w-3 h-3" />
+                        RECHAZADO / REEMBOLSADO
+                      </span>
                     ) : (
                       <span className="px-2.5 py-0.5 rounded-full text-[10px] font-black bg-amber-500/20 text-amber-400 border border-amber-500/30 flex items-center gap-1 animate-pulse">
                         <Clock className="w-3 h-3" />
-                        EN ESPERA DE PAGO
+                        {p.status === "PROCESSING" ? "EN PROCESO" : "EN ESPERA DE PAGO"}
                       </span>
                     )}
                   </div>
@@ -259,15 +292,28 @@ export default function AdminPayoutsList({ payouts, paymentMethods }: Props) {
                   </div>
                 )}
 
-                {p.status === "PENDING" && (
-                  <button
-                    type="button"
-                    onClick={() => setActiveModalPayout(p)}
-                    className="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold transition flex items-center gap-1.5 shadow-md shadow-emerald-600/30"
-                  >
-                    <Check className="w-4 h-4" />
-                    Procesar y Asignar Nro. Transferencia
-                  </button>
+                {(p.status === "PENDING" || p.status === "PROCESSING") && (
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setActiveModalPayout(p)}
+                      className="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold transition flex items-center gap-1.5 shadow-md shadow-emerald-600/30"
+                    >
+                      <Check className="w-4 h-4" />
+                      Procesar y Asignar Nro. Transferencia
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setRejectReason("");
+                        setRejectModalPayout(p);
+                      }}
+                      className="px-3.5 py-2 bg-red-950/70 hover:bg-red-900/80 text-red-300 border border-red-500/40 rounded-xl text-xs font-bold transition flex items-center gap-1.5"
+                    >
+                      <XCircle className="w-4 h-4" />
+                      Rechazar y Reembolsar
+                    </button>
+                  </div>
                 )}
               </div>
             </div>
@@ -276,6 +322,54 @@ export default function AdminPayoutsList({ payouts, paymentMethods }: Props) {
       ) : (
         <div className="text-center py-12 text-slate-500 text-xs bg-slate-900 border border-slate-800 rounded-3xl">
           No hay solicitudes de retiro ni cortes pendientes por procesar.
+        </div>
+      )}
+
+      {/* Modal para rechazar y reembolsar retiro */}
+      {rejectModalPayout && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm">
+          <div className="max-w-md w-full bg-slate-900 border border-red-500/30 rounded-3xl p-6 shadow-2xl relative">
+            <h3 className="text-base font-bold text-white mb-1 flex items-center gap-2">
+              <XCircle className="w-5 h-5 text-red-400" />
+              Rechazar Retiro y Reembolsar Saldo
+            </h3>
+            <p className="text-xs text-slate-400 mb-4">
+              Esta acción devolverá <strong>{rejectModalPayout.grossKoin.toFixed(2)} KOIN</strong> a la billetera de{" "}
+              <strong className="text-white">@{rejectModalPayout.creator.username}</strong>.
+            </p>
+            <form onSubmit={handleReject} className="space-y-4">
+              <div>
+                <label className="block text-xs font-semibold text-slate-300 mb-1.5">
+                  Motivo del rechazo <span className="text-rose-500">*</span>
+                </label>
+                <input
+                  type="text"
+                  required
+                  minLength={3}
+                  value={rejectReason}
+                  onChange={(e) => setRejectReason(e.target.value)}
+                  placeholder="ej: Datos de PagoMóvil incorrectos o cédula no coincide"
+                  className="w-full bg-slate-950 border border-slate-800 rounded-xl py-2.5 px-3.5 text-white text-xs focus:border-red-500 focus:outline-hidden"
+                />
+              </div>
+              <div className="flex items-center justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setRejectModalPayout(null)}
+                  className="px-4 py-2 bg-slate-800 hover:bg-slate-700 text-slate-300 rounded-xl text-xs font-semibold transition"
+                >
+                  Cancelar
+                </button>
+                <button
+                  type="submit"
+                  disabled={loadingId === rejectModalPayout.id}
+                  className="px-5 py-2 bg-red-600 hover:bg-red-700 text-white rounded-xl text-xs font-bold transition disabled:opacity-50"
+                >
+                  {loadingId === rejectModalPayout.id ? "Reembolsando..." : "Confirmar Rechazo"}
+                </button>
+              </div>
+            </form>
+          </div>
         </div>
       )}
 

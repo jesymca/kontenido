@@ -542,7 +542,7 @@ export default function KomestibleSwipeDeck({
                 title="Ver perfil exclusivo en KONTENIDO"
               >
                 <Sparkles className="w-4 h-4" />
-                <span>Perfil VIP</span>
+                <span>Ver Perfil Exclusivo</span>
               </Link>
             )}
 

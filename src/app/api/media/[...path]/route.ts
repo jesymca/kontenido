@@ -1,29 +1,61 @@
 import { NextRequest, NextResponse } from "next/server";
-import { getPresignedDownloadUrl, BUCKETS, s3Client } from "@/lib/r2";
+import { auth } from "@/auth";
+import { db } from "@/lib/db";
+import { users } from "@/lib/db/schema";
+import { BUCKETS, s3Client } from "@/lib/r2";
+import { authorizeMediaAccess, normalizeSafeMediaKey, type MediaViewer } from "@/lib/mediaAuth";
 import { GetObjectCommand } from "@aws-sdk/client-s3";
+import { eq } from "drizzle-orm";
 
 export const dynamic = "force-dynamic";
 
+const DANGEROUS_INLINE_TYPES = new Set([
+  "image/svg+xml",
+  "text/html",
+  "application/xhtml+xml",
+  "application/javascript",
+  "text/javascript",
+  "application/xml",
+  "text/xml",
+]);
+
 /**
- * Endpoint para servir imágenes y medios almacenados en Cloudflare R2
+ * Endpoint para servir imágenes y medios almacenados en Cloudflare R2 con control de acceso y entitlements.
  * GET /api/media/{key...}
  */
 export async function GET(
   req: NextRequest,
-  { params }: { params: Promise<{ path?: string[] }> }
+  _context: { params: Promise<{ path?: string[] }> }
 ) {
   try {
-    // Tomar la ruta completa de la URL después de /api/media/
     const url = new URL(req.url);
-    const key = url.pathname.replace(/^\/api\/media\//, "");
+    const rawKey = url.pathname.replace(/^\/api\/media\//, "");
 
-    if (!key) {
-      return NextResponse.json({ error: "Clave de archivo no proporcionada" }, { status: 400 });
+    const safeKey = normalizeSafeMediaKey(rawKey);
+    if (!safeKey) {
+      return NextResponse.json({ error: "Clave de archivo inválida o no proporcionada" }, { status: 400 });
+    }
+
+    const session = await auth();
+    let viewer: MediaViewer | null = null;
+    if (session?.user?.id) {
+      const dbUser = await db.query.users.findFirst({
+        where: eq(users.id, session.user.id),
+        columns: { id: true, username: true, role: true, status: true },
+      });
+      if (dbUser) {
+        viewer = dbUser;
+      }
+    }
+
+    const authResult = await authorizeMediaAccess({ rawKey: safeKey, viewer });
+    if (!authResult.allowed) {
+      return NextResponse.json({ error: authResult.error }, { status: authResult.status });
     }
 
     const command = new GetObjectCommand({
       Bucket: BUCKETS.MEDIA,
-      Key: decodeURIComponent(key),
+      Key: safeKey,
     });
 
     const response = await s3Client.send(command);
@@ -33,15 +65,30 @@ export async function GET(
     }
 
     const headers = new Headers();
-    if (response.ContentType) {
-      headers.set("Content-Type", response.ContentType);
+    const rawContentType = (response.ContentType || "application/octet-stream")
+      .split(";")[0]
+      .trim()
+      .toLowerCase();
+
+    if (DANGEROUS_INLINE_TYPES.has(rawContentType)) {
+      headers.set("Content-Type", "application/octet-stream");
+      headers.set("Content-Disposition", "attachment");
+    } else {
+      headers.set("Content-Type", response.ContentType || "application/octet-stream");
     }
+
     if (response.ContentLength) {
       headers.set("Content-Length", response.ContentLength.toString());
     }
-    headers.set("Cache-Control", "public, max-age=86400, stale-while-revalidate=604800");
 
-    // Convertir el stream de AWS S3 en un stream web estándar de Node
+    headers.set("X-Content-Type-Options", "nosniff");
+    headers.set(
+      "Cache-Control",
+      authResult.isPublic
+        ? "public, max-age=3600, stale-while-revalidate=86400"
+        : "private, no-store"
+    );
+
     const webStream = response.Body.transformToWebStream();
     return new NextResponse(webStream, {
       status: 200,

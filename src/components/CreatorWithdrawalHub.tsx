@@ -630,10 +630,15 @@ export default function CreatorWithdrawalHub({
                           <CheckCircle2 className="w-3 h-3" />
                           PAGADO CON ÉXITO
                         </span>
+                      ) : p.status === "FAILED" ? (
+                        <span className="px-2.5 py-0.5 rounded-full text-[10px] font-black bg-red-500/20 text-red-400 border border-red-500/30 flex items-center gap-1">
+                          <AlertCircle className="w-3 h-3" />
+                          RECHAZADO / SALDO REEMBOLSADO
+                        </span>
                       ) : (
                         <span className="px-2.5 py-0.5 rounded-full text-[10px] font-black bg-amber-500/20 text-amber-400 border border-amber-500/30 flex items-center gap-1 animate-pulse">
                           <Clock className="w-3 h-3" />
-                          EN ESPERA
+                          {p.status === "PROCESSING" ? "EN PROCESO" : "EN ESPERA"}
                         </span>
                       )}
 
@@ -646,7 +651,7 @@ export default function CreatorWithdrawalHub({
                       Retiro de <strong>{p.grossKoin.toFixed(2)} KOIN</strong> (Comisión {p.feePct || 15}%: -{p.feeKoin.toFixed(2)} KOIN)
                     </div>
 
-                    {/* Número de Transferencia asignado por Super Admin */}
+                    {/* Número de Transferencia asignado por Super Admin o estado rechazado */}
                     {p.status === "PAID" ? (
                       <div className="pt-1 flex items-center gap-2 text-xs">
                         <span className="font-bold text-emerald-400 flex items-center gap-1 bg-emerald-950/60 px-2.5 py-0.5 rounded-lg border border-emerald-500/30">
@@ -658,6 +663,10 @@ export default function CreatorWithdrawalHub({
                             Transferido el {new Date(p.paidAt).toLocaleString("es-VE")}
                           </span>
                         )}
+                      </div>
+                    ) : p.status === "FAILED" ? (
+                      <div className="pt-1 text-[11px] text-red-400 font-medium">
+                        {p.transactionRef || "Este retiro fue rechazado y el monto bruto fue reembolsado automáticamente a tu saldo."}
                       </div>
                     ) : (
                       <div className="pt-1 text-[11px] text-amber-400/90 italic">

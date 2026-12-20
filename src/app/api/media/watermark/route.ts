@@ -1,8 +1,12 @@
 import { NextRequest, NextResponse } from "next/server";
 import { auth } from "@/auth";
+import { db } from "@/lib/db";
+import { users } from "@/lib/db/schema";
 import { s3Client, BUCKETS, uploadBufferToR2 } from "@/lib/r2";
+import { authorizeWatermarkRequest } from "@/lib/mediaAuth";
 import { GetObjectCommand } from "@aws-sdk/client-s3";
 import { signImageBufferWithSharp, signVideoWithFfmpeg } from "@/lib/watermarkServer";
+import { eq } from "drizzle-orm";
 import fs from "fs/promises";
 import path from "path";
 import os from "os";
@@ -12,26 +16,45 @@ export const dynamic = "force-dynamic";
 /**
  * Endpoint de firmado de contenido en el servidor
  * POST /api/media/watermark
- * Permite firmar o refirmar cualquier fotografía o video con la URL de la creadora:
- * https://www.kontenido.online/{usuario}
+ * Valida propiedad del archivo y username autorizado antes de firmar y sobrescribir en R2.
  */
 export async function POST(req: NextRequest) {
   try {
     const session = await auth();
-    if (!session?.user) {
+    if (!session?.user?.id) {
       return NextResponse.json({ error: "No autorizado" }, { status: 401 });
     }
 
-    const { key, username, type } = await req.json();
+    const dbUser = await db.query.users.findFirst({
+      where: eq(users.id, session.user.id),
+      columns: { id: true, username: true, role: true, status: true },
+    });
 
-    if (!key || !username) {
-      return NextResponse.json(
-        { error: "Parámetros key y username requeridos" },
-        { status: 400 }
-      );
+    if (!dbUser || dbUser.status === "SUSPENDED") {
+      return NextResponse.json({ error: "Cuenta no autorizada o suspendida" }, { status: 403 });
     }
 
-    // 1. Descargar objeto original de R2
+    const body = await req.json().catch(() => ({}));
+    const rawKey = typeof body?.key === "string" ? body.key : "";
+    const requestedUsername = typeof body?.username === "string" ? body.username : "";
+    const type = body?.type;
+
+    if (!rawKey) {
+      return NextResponse.json({ error: "Parámetro key requerido" }, { status: 400 });
+    }
+
+    const authResult = await authorizeWatermarkRequest({
+      rawKey,
+      requestedUsername,
+      viewer: dbUser,
+    });
+
+    if (!authResult.allowed) {
+      return NextResponse.json({ error: authResult.error }, { status: authResult.status });
+    }
+
+    const { key, targetUsername } = authResult;
+
     const getCommand = new GetObjectCommand({
       Bucket: BUCKETS.MEDIA,
       Key: key,
@@ -48,10 +71,8 @@ export async function POST(req: NextRequest) {
     const isVideo = type === "VIDEO" || key.endsWith(".mp4") || key.endsWith(".webm");
 
     if (!isVideo) {
-      // 2. Firmar imagen con Sharp (auto-orienta por EXIF para preservar fotos verticales)
-      const signedBuffer = await signImageBufferWithSharp(originalBuffer, username);
+      const signedBuffer = await signImageBufferWithSharp(originalBuffer, targetUsername);
 
-      // Guardar de vuelta en R2
       await uploadBufferToR2(
         BUCKETS.MEDIA,
         key,
@@ -61,18 +82,17 @@ export async function POST(req: NextRequest) {
 
       return NextResponse.json({
         success: true,
-        message: `Foto firmada con éxito para https://www.kontenido.online/${username}`,
+        message: `Foto firmada con éxito para https://www.kontenido.online/${targetUsername}`,
         key,
       });
     } else {
-      // 3. Firmar video con FFmpeg conservando orientación vertical/horizontal nativa
       const tempDir = await fs.mkdtemp(path.join(os.tmpdir(), "kontenido-video-"));
       const inputPath = path.join(tempDir, "input_video.mp4");
       const outputPath = path.join(tempDir, "output_signed.mp4");
 
       try {
         await fs.writeFile(inputPath, originalBuffer);
-        await signVideoWithFfmpeg(inputPath, outputPath, username);
+        await signVideoWithFfmpeg(inputPath, outputPath, targetUsername);
 
         const signedVideoBuffer = await fs.readFile(outputPath);
         await uploadBufferToR2(
@@ -84,7 +104,7 @@ export async function POST(req: NextRequest) {
 
         return NextResponse.json({
           success: true,
-          message: `Video firmado con éxito para https://www.kontenido.online/${username}`,
+          message: `Video firmado con éxito para https://www.kontenido.online/${targetUsername}`,
           key,
         });
       } finally {
@@ -93,6 +113,6 @@ export async function POST(req: NextRequest) {
     }
   } catch (err: any) {
     console.error("Error en API de firmado de medios:", err);
-    return NextResponse.json({ error: err.message || "Error procesando firmado" }, { status: 500 });
+    return NextResponse.json({ error: "Error procesando firmado" }, { status: 500 });
   }
 }

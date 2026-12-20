@@ -10,7 +10,7 @@ import { eq } from "drizzle-orm";
  * Script de inicialización (Seed) para la base de datos de KONTENIDO
  * Carga:
  * - 30 bancos oficiales venezolanos
- * - Usuario SUPER_ADMIN (herrejose@gmail.com / JyM01012023)
+ * - Usuario SUPER_ADMIN (credenciales leídas exclusivamente desde env)
  * - Configuraciones del sistema (fee, paridad, billeteras)
  * - Escala completa de niveles de usuario (0 al 100)
  * - Membresías VIP iniciales (Ultra, Pro, Platinum, Golden, Silver, Bronce)
@@ -279,64 +279,81 @@ async function seed() {
   }
   console.log("✅ Membresías VIP iniciales registradas.");
 
-  // 5. Seed del SUPER_ADMIN (herrejose@gmail.com / JyM01012023)
-  const adminEmail = process.env.SUPER_ADMIN_EMAIL || "herrejose@gmail.com";
-  const adminRawPassword = process.env.SUPER_ADMIN_PASSWORD || "JyM01012023";
-  const passwordHash = await bcrypt.hash(adminRawPassword, 12);
+  // 5. Seed del SUPER_ADMIN (sin credenciales literales en código)
+  const adminEmail = process.env.SUPER_ADMIN_EMAIL?.trim().toLowerCase();
+  const adminRawPassword = process.env.SUPER_ADMIN_PASSWORD;
   const adminId = "00000000-0000-4000-8000-000000000001";
 
-  const existingAdmin = await db.query.users.findFirst({
-    where: eq(users.email, adminEmail),
-  });
-
-  if (!existingAdmin) {
-    await db.insert(users).values({
-      id: adminId,
-      username: "admin",
-      email: adminEmail,
-      passwordHash,
-      role: "SUPER_ADMIN",
-      status: "ACTIVE",
-      kycStatus: "APPROVED",
-      level: 100,
-      allowDownload: 1,
-      createdAt: now,
-      updatedAt: now,
-    });
-
-    await db.insert(profiles).values({
-      userId: adminId,
-      displayName: "Administrador KONTENIDO",
-      bio: "Cuenta de administración general y soporte de KONTENIDO.",
-      subscriptionPriceKoin: 0.0,
-      isPublished: 1,
-      createdAt: now,
-      updatedAt: now,
-    });
-
-    await db.insert(wallets).values({
-      userId: adminId,
-      balanceKoin: 10000.0,
-      totalSpentUsd: 5000.0,
-      totalEarnedKoin: 0.0,
-      updatedAt: now,
-    });
-
-    console.log(`✅ Usuario SUPER_ADMIN creado exitosamente (${adminEmail}).`);
+  if (!adminEmail) {
+    console.warn("⚠️ SUPER_ADMIN_EMAIL no está definido; omitiendo seed de SUPER_ADMIN.");
   } else {
-    await db
-      .update(users)
-      .set({
+    const existingAdmin = await db.query.users.findFirst({
+      where: eq(users.email, adminEmail),
+    });
+
+    if (!existingAdmin) {
+      if (!adminRawPassword || adminRawPassword.length < 10) {
+        throw new Error(
+          "SUPER_ADMIN_PASSWORD es obligatorio (mínimo 10 caracteres) para crear el SUPER_ADMIN inicial."
+        );
+      }
+      const passwordHash = await bcrypt.hash(adminRawPassword, 12);
+
+      await db.insert(users).values({
+        id: adminId,
+        username: "admin",
+        email: adminEmail,
         passwordHash,
         role: "SUPER_ADMIN",
         status: "ACTIVE",
         kycStatus: "APPROVED",
         level: 100,
         allowDownload: 1,
+        createdAt: now,
         updatedAt: now,
-      })
-      .where(eq(users.id, existingAdmin.id));
-    console.log(`ℹ️ Usuario SUPER_ADMIN actualizado (${adminEmail}).`);
+      });
+
+      await db.insert(profiles).values({
+        userId: adminId,
+        displayName: "Administrador KONTENIDO",
+        bio: "Cuenta de administración general y soporte de KONTENIDO.",
+        subscriptionPriceKoin: 0.0,
+        isPublished: 1,
+        createdAt: now,
+        updatedAt: now,
+      });
+
+      await db.insert(wallets).values({
+        userId: adminId,
+        balanceKoin: 10000.0,
+        totalSpentUsd: 5000.0,
+        totalEarnedKoin: 0.0,
+        updatedAt: now,
+      });
+
+      console.log(`✅ Usuario SUPER_ADMIN creado exitosamente (${adminEmail}).`);
+    } else {
+      const shouldResetPassword =
+        process.env.RESET_SUPER_ADMIN_PASSWORD === "1" &&
+        typeof adminRawPassword === "string" &&
+        adminRawPassword.length >= 10;
+
+      await db
+        .update(users)
+        .set({
+          ...(shouldResetPassword
+            ? { passwordHash: await bcrypt.hash(adminRawPassword, 12) }
+            : {}),
+          role: "SUPER_ADMIN",
+          status: "ACTIVE",
+          kycStatus: "APPROVED",
+          level: 100,
+          allowDownload: 1,
+          updatedAt: now,
+        })
+        .where(eq(users.id, existingAdmin.id));
+      console.log(`ℹ️ Usuario SUPER_ADMIN verificado (${adminEmail}).`);
+    }
   }
 
   console.log("🚀 Seed completado exitosamente.");

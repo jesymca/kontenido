@@ -3,7 +3,7 @@ import { auth } from "@/auth";
 import { db } from "@/lib/db";
 import { users } from "@/lib/db/schema";
 import { ensureKomestibleSchema } from "@/lib/db/initKomestible";
-import { eq, or } from "drizzle-orm";
+import { eq } from "drizzle-orm";
 
 /**
  * Obtiene el usuario actual desde Turso DB deduplicado por petición (React.cache).
@@ -15,18 +15,16 @@ export const getCurrentDbUser = cache(async () => {
   if (!session?.user) return null;
 
   await ensureKomestibleSchema();
-  const emailLookup = session.user.email?.toLowerCase().trim();
   const idLookup = session.user.id;
+  const emailLookup = session.user.email?.toLowerCase().trim();
 
-  const dbUser = emailLookup
-    ? await db.query.users.findFirst({
-        where: idLookup
-          ? or(eq(users.id, idLookup), eq(users.email, emailLookup))
-          : eq(users.email, emailLookup),
-      })
-    : idLookup
+  const dbUser = idLookup
     ? await db.query.users.findFirst({
         where: eq(users.id, idLookup),
+      })
+    : emailLookup
+    ? await db.query.users.findFirst({
+        where: eq(users.email, emailLookup),
       })
     : null;
 

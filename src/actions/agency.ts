@@ -8,12 +8,14 @@ import {
   users,
   profiles,
   wallets,
+  auditLog,
 } from "@/lib/db/schema";
 import { ensureChatSchema } from "@/lib/db/initChat";
 import { validateNoExternalContact } from "@/lib/contentFilter";
 import { eq } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { normalizeGenderValue } from "@/lib/countries";
+import { runAtomicTx, roundKoin } from "@/lib/ledger";
 
 const RESERVED_USERNAMES = new Set([
   "admin",
@@ -30,7 +32,8 @@ const RESERVED_USERNAMES = new Set([
 ]);
 
 /**
- * Inicializar registro de agencia para un usuario AGENCY existente que aún no tenga registro en `agencies`
+ * Inicializar registro de agencia únicamente para un usuario con rol AGENCY o SUPER_ADMIN activo.
+ * Bloquea auto-promoción de usuarios CONSUMER o CREATOR.
  */
 export async function createAgencyForUserAction(formData: FormData) {
   await ensureChatSchema();
@@ -39,41 +42,62 @@ export async function createAgencyForUserAction(formData: FormData) {
     return { error: "Debes iniciar sesión para activar una agencia." };
   }
 
+  const dbUser = await db.query.users.findFirst({
+    where: eq(users.id, session.user.id),
+  });
+  if (!dbUser || dbUser.status === "SUSPENDED") {
+    return { error: "Cuenta no autorizada o suspendida." };
+  }
+  if (dbUser.role !== "AGENCY" && dbUser.role !== "SUPER_ADMIN") {
+    return { error: "Acceso denegado: solo cuentas con rol de Agencia o Super Admin pueden crear agencias." };
+  }
+
   const name = (formData.get("name") as string)?.trim();
   const description = (formData.get("description") as string)?.trim();
   if (!name || name.length < 2) {
     return { error: "El nombre de la agencia es obligatorio (mínimo 2 caracteres)." };
   }
 
+  const nameCheck = validateNoExternalContact(name, "El nombre de la agencia");
+  if (!nameCheck.valid) return { error: nameCheck.error };
+  if (description) {
+    const descCheck = validateNoExternalContact(description, "La descripción de la agencia");
+    if (!descCheck.valid) return { error: descCheck.error };
+  }
+
   const existing = await db.query.agencies.findFirst({
-    where: eq(agencies.ownerUserId, session.user.id),
+    where: eq(agencies.ownerUserId, dbUser.id),
   });
   if (existing) {
     return { error: "Ya tienes una agencia registrada." };
   }
 
   const now = new Date().toISOString();
-
-  // Si el usuario no era AGENCY ni SUPER_ADMIN, actualizar su rol a AGENCY
-  if (session.user.role !== "SUPER_ADMIN" && session.user.role !== "AGENCY") {
-    await db
-      .update(users)
-      .set({ role: "AGENCY", updatedAt: now })
-      .where(eq(users.id, session.user.id));
-  }
-
   const agencyId = crypto.randomUUID();
-  await db.insert(agencies).values({
-    id: agencyId,
-    ownerUserId: session.user.id,
-    name,
-    description: description || `Agencia oficial de talentos ${name} en KONTENIDO.`,
-    badgeText: name,
-    badgeColor: "from-indigo-500 via-purple-500 to-rose-500",
-    showBadge: 1,
-    commissionPct: 10.0,
-    status: "ACTIVE",
-    createdAt: now,
+
+  await runAtomicTx(async (tx) => {
+    await tx.insert(agencies).values({
+      id: agencyId,
+      ownerUserId: dbUser.id,
+      name,
+      description: description || `Agencia oficial de talentos ${name} en KONTENIDO.`,
+      badgeText: name,
+      badgeColor: "from-indigo-500 via-purple-500 to-rose-500",
+      showBadge: 1,
+      commissionPct: 10.0,
+      status: dbUser.role === "SUPER_ADMIN" || dbUser.status === "ACTIVE" ? "ACTIVE" : "PENDING",
+      createdAt: now,
+    });
+
+    await tx.insert(auditLog).values({
+      id: crypto.randomUUID(),
+      actorId: dbUser.id,
+      action: "AGENCY_INITIALIZED",
+      entity: "agencies",
+      entityId: agencyId,
+      meta: JSON.stringify({ name }),
+      createdAt: now,
+    });
   });
 
   revalidatePath("/agencia");
@@ -87,18 +111,31 @@ export async function createAgencyForUserAction(formData: FormData) {
 export async function updateAgencySettingsAction(formData: FormData) {
   await ensureChatSchema();
   const session = await auth();
-  if (!session?.user || (session.user.role !== "AGENCY" && session.user.role !== "SUPER_ADMIN")) {
+  if (!session?.user) {
+    return { error: "No autorizado" };
+  }
+
+  const dbUser = await db.query.users.findFirst({
+    where: eq(users.id, session.user.id),
+  });
+  if (!dbUser || dbUser.status === "SUSPENDED") {
+    return { error: "Cuenta no autorizada o suspendida." };
+  }
+  if (dbUser.role !== "AGENCY" && dbUser.role !== "SUPER_ADMIN") {
     return { error: "No autorizado" };
   }
 
   const targetAgencyId = (formData.get("agencyId") as string)?.trim();
   const agency =
-    session.user.role === "SUPER_ADMIN" && targetAgencyId
+    dbUser.role === "SUPER_ADMIN" && targetAgencyId
       ? await db.query.agencies.findFirst({ where: eq(agencies.id, targetAgencyId) })
-      : await db.query.agencies.findFirst({ where: eq(agencies.ownerUserId, session.user.id) });
+      : await db.query.agencies.findFirst({ where: eq(agencies.ownerUserId, dbUser.id) });
 
   if (!agency) {
     return { error: "Agencia no encontrada." };
+  }
+  if (dbUser.role !== "SUPER_ADMIN" && agency.status !== "ACTIVE") {
+    return { error: "Tu agencia no se encuentra activa." };
   }
 
   const name = (formData.get("name") as string)?.trim();
@@ -141,24 +178,37 @@ export async function updateAgencySettingsAction(formData: FormData) {
 }
 
 /**
- * Crear un nuevo perfil de Creadora de contenido perteneciente a la Agencia.
- * Aplica las mismas condiciones que una creadora individual y queda vinculada en `agency_creators`.
+ * Crear un nuevo perfil de Creadora perteneciente a la Agencia.
+ * Siempre inicia en estado PENDING y kycStatus NONE hasta completar verificación KYC (+18) y aprobación.
  */
 export async function createAgencyCreatorAction(formData: FormData) {
   await ensureChatSchema();
   const session = await auth();
-  if (!session?.user || (session.user.role !== "AGENCY" && session.user.role !== "SUPER_ADMIN")) {
+  if (!session?.user) {
+    return { error: "No autorizado" };
+  }
+
+  const dbUser = await db.query.users.findFirst({
+    where: eq(users.id, session.user.id),
+  });
+  if (!dbUser || dbUser.status === "SUSPENDED") {
+    return { error: "Cuenta no autorizada o suspendida." };
+  }
+  if (dbUser.role !== "AGENCY" && dbUser.role !== "SUPER_ADMIN") {
     return { error: "No autorizado" };
   }
 
   const targetAgencyId = (formData.get("agencyId") as string)?.trim();
   const agency =
-    session.user.role === "SUPER_ADMIN" && targetAgencyId
+    dbUser.role === "SUPER_ADMIN" && targetAgencyId
       ? await db.query.agencies.findFirst({ where: eq(agencies.id, targetAgencyId) })
-      : await db.query.agencies.findFirst({ where: eq(agencies.ownerUserId, session.user.id) });
+      : await db.query.agencies.findFirst({ where: eq(agencies.ownerUserId, dbUser.id) });
 
   if (!agency) {
     return { error: "No se encontró tu agencia." };
+  }
+  if (agency.status !== "ACTIVE") {
+    return { error: "La agencia debe estar activa para registrar nuevas creadoras." };
   }
 
   const displayName = (formData.get("displayName") as string)?.trim();
@@ -170,15 +220,22 @@ export async function createAgencyCreatorAction(formData: FormData) {
   const bio = (formData.get("bio") as string)?.trim();
   const rawCategory = (formData.get("creatorCategory") as string) || "MUJER";
   const creatorCategory = normalizeGenderValue(rawCategory) || "MUJER";
-  const subscriptionPriceKoin = parseFloat(
-    (formData.get("subscriptionPriceKoin") as string) || "10"
-  ) || 10.0;
-  const chatPriceKoin = parseFloat(
-    (formData.get("chatPriceKoin") as string) || "5"
-  ) || 5.0;
-  const chatDurationHours = Math.max(
-    1,
-    parseInt((formData.get("chatDurationHours") as string) || "168", 10) || 168
+
+  const parsedSubPrice = parseFloat((formData.get("subscriptionPriceKoin") as string) || "10");
+  if (!Number.isFinite(parsedSubPrice) || parsedSubPrice <= 0 || parsedSubPrice > 100_000) {
+    return { error: "El precio de suscripción debe ser mayor a 0 y hasta 100,000 KOIN." };
+  }
+  const subscriptionPriceKoin = roundKoin(parsedSubPrice);
+
+  const parsedChatPrice = parseFloat((formData.get("chatPriceKoin") as string) || "5");
+  if (!Number.isFinite(parsedChatPrice) || parsedChatPrice <= 0 || parsedChatPrice > 100_000) {
+    return { error: "La tarifa de chat debe ser mayor a 0 y hasta 100,000 KOIN." };
+  }
+  const chatPriceKoin = roundKoin(parsedChatPrice);
+
+  const chatDurationHours = Math.min(
+    24 * 365,
+    Math.max(1, parseInt((formData.get("chatDurationHours") as string) || "168", 10) || 168)
   );
 
   if (!displayName) {
@@ -212,49 +269,61 @@ export async function createAgencyCreatorAction(formData: FormData) {
   const now = new Date().toISOString();
   const internalEmail = `${rawUsername}.${creatorId.slice(0, 6)}@agency.kontenido.local`;
 
-  await db.insert(users).values({
-    id: creatorId,
-    username: rawUsername,
-    email: internalEmail,
-    passwordHash: null,
-    role: "CREATOR",
-    status: agency.status === "ACTIVE" ? "ACTIVE" : "PENDING",
-    kycStatus: agency.status === "ACTIVE" ? "APPROVED" : "PENDING",
-    country: session.user.country || "VE",
-    gender: creatorCategory,
-    level: 0,
-    allowDownload: 0,
-    createdAt: now,
-    updatedAt: now,
-  });
+  await runAtomicTx(async (tx) => {
+    await tx.insert(users).values({
+      id: creatorId,
+      username: rawUsername,
+      email: internalEmail,
+      passwordHash: null,
+      role: "CREATOR",
+      status: "PENDING",
+      kycStatus: "NONE",
+      country: dbUser.country || "VE",
+      gender: creatorCategory,
+      level: 0,
+      allowDownload: 0,
+      createdAt: now,
+      updatedAt: now,
+    });
 
-  await db.insert(profiles).values({
-    userId: creatorId,
-    displayName,
-    bio: bio || `Perfil exclusivo representado por ${agency.name}.`,
-    subscriptionPriceKoin,
-    chatPriceKoin,
-    chatDurationHours,
-    creatorCategory,
-    isPublished: 1,
-    createdAt: now,
-    updatedAt: now,
-  });
+    await tx.insert(profiles).values({
+      userId: creatorId,
+      displayName,
+      bio: bio || `Perfil exclusivo representado por ${agency.name}.`,
+      subscriptionPriceKoin,
+      chatPriceKoin,
+      chatDurationHours,
+      creatorCategory,
+      isPublished: 0,
+      createdAt: now,
+      updatedAt: now,
+    });
 
-  await db.insert(wallets).values({
-    userId: creatorId,
-    balanceKoin: 0.0,
-    totalSpentUsd: 0.0,
-    totalEarnedKoin: 0.0,
-    updatedAt: now,
-  });
+    await tx.insert(wallets).values({
+      userId: creatorId,
+      balanceKoin: 0.0,
+      totalSpentUsd: 0.0,
+      totalEarnedKoin: 0.0,
+      updatedAt: now,
+    });
 
-  await db.insert(agencyCreators).values({
-    id: crypto.randomUUID(),
-    agencyId: agency.id,
-    creatorId,
-    status: "ACCEPTED",
-    joinedAt: now,
+    await tx.insert(agencyCreators).values({
+      id: crypto.randomUUID(),
+      agencyId: agency.id,
+      creatorId,
+      status: "ACCEPTED",
+      joinedAt: now,
+    });
+
+    await tx.insert(auditLog).values({
+      id: crypto.randomUUID(),
+      actorId: dbUser.id,
+      action: "AGENCY_CREATOR_CREATED",
+      entity: "users",
+      entityId: creatorId,
+      meta: JSON.stringify({ agencyId: agency.id, username: rawUsername, kycStatus: "NONE" }),
+      createdAt: now,
+    });
   });
 
   revalidatePath("/agencia");

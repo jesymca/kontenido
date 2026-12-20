@@ -178,9 +178,18 @@ export default function BuyVipButton({
             </div>
 
             {!hasEnoughBalance && (
-              <p className="text-[11px] text-amber-400 text-center mt-3">
-                Saldo insuficiente. Recarga KOIN en la sección de la izquierda para adquirir esta membresía.
-              </p>
+              <div className="mt-3 text-center space-y-1.5">
+                <p className="text-[11px] text-amber-400">
+                  Te faltan {(priceKoin - userBalanceKoin).toFixed(2)} KOIN para activar esta membresía.
+                </p>
+                <a
+                  href="#recargar-koin"
+                  onClick={() => setModalOpen(false)}
+                  className="inline-flex items-center gap-1 text-xs font-bold text-amber-300 underline hover:text-white"
+                >
+                  Ir a recargar USDT ahora →
+                </a>
+              </div>
             )}
           </div>
         </div>

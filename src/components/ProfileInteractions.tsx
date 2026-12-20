@@ -37,7 +37,9 @@ export default function ProfileInteractions({
 
   const handleLike = () => {
     if (!isAuthenticated) {
-      router.push("/login?redirect=back");
+      const currentPath =
+        typeof window !== "undefined" ? `${window.location.pathname}${window.location.search}` : "/";
+      router.push(`/login?callbackUrl=${encodeURIComponent(currentPath)}`);
       return;
     }
     if (isOwner) {
@@ -67,7 +69,9 @@ export default function ProfileInteractions({
 
   const handleFavorite = () => {
     if (!isAuthenticated) {
-      router.push("/login?redirect=back");
+      const currentPath =
+        typeof window !== "undefined" ? `${window.location.pathname}${window.location.search}` : "/";
+      router.push(`/login?callbackUrl=${encodeURIComponent(currentPath)}`);
       return;
     }
     if (isOwner) {

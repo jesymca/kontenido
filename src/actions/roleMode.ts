@@ -12,11 +12,11 @@ import {
 } from "@/lib/db/schema";
 import { ensureKomestibleSchema } from "@/lib/db/initKomestible";
 import { normalizeGenderValue } from "@/lib/countries";
-import { eq, and, desc, asc, or } from "drizzle-orm";
+import { eq, and, desc, asc, inArray } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 
 /**
- * Activa el Modo Creador de Contenido (para crear y vender) desde una cuenta de Consumidor,
+ * Activa el Modo Creador de Contenido desde una cuenta de Consumidor,
  * preservando su billetera KOIN, nivel, membresía VIP, suscripciones, favoritos y fotos de KOMESTIBLE.
  */
 export async function activateCreatorModeAction() {
@@ -26,19 +26,17 @@ export async function activateCreatorModeAction() {
     return { error: "Debes iniciar sesión para activar el Estudio de Creador." };
   }
 
-  const targetEmail = session.user.email?.toLowerCase().trim();
-  const dbUser = targetEmail
-    ? await db.query.users.findFirst({
-        where: or(eq(users.id, session.user.id), eq(users.email, targetEmail)),
-        with: { profile: true },
-      })
-    : await db.query.users.findFirst({
-        where: eq(users.id, session.user.id),
-        with: { profile: true },
-      });
+  const dbUser = await db.query.users.findFirst({
+    where: eq(users.id, session.user.id),
+    with: { profile: true },
+  });
 
   if (!dbUser) {
     return { error: "Usuario no encontrado." };
+  }
+
+  if (dbUser.status === "SUSPENDED") {
+    return { error: "Tu cuenta está suspendida y no puede cambiar de modo." };
   }
 
   if (dbUser.role === "CREATOR") {
@@ -53,7 +51,6 @@ export async function activateCreatorModeAction() {
 
   const now = new Date().toISOString();
 
-  // Usar mejor foto de KOMESTIBLE como avatar inicial si no tiene avatar todavía
   const bestPhoto = await db.query.komestiblePhotos.findFirst({
     where: and(
       eq(komestiblePhotos.userId, dbUser.id),
@@ -108,7 +105,6 @@ export async function activateCreatorModeAction() {
     });
   }
 
-  // Garantizar billetera existente
   const wallet = await db.query.wallets.findFirst({
     where: eq(wallets.userId, dbUser.id),
   });
@@ -145,8 +141,7 @@ export async function activateCreatorModeAction() {
 }
 
 /**
- * Cambia una cuenta de Creador a solo Consumidor (por ejemplo si se registró como Creador por error
- * o decide dejar de vender temporalmente), ocultando su perfil público del catálogo sin perder su saldo ni suscripciones.
+ * Cambia una cuenta de Creador a solo Consumidor, bloqueando cuentas suspendidas o con retiros pendientes.
  */
 export async function switchToConsumerModeAction() {
   await ensureKomestibleSchema();
@@ -155,17 +150,16 @@ export async function switchToConsumerModeAction() {
     return { error: "Debes iniciar sesión." };
   }
 
-  const targetEmail = session.user.email?.toLowerCase().trim();
-  const dbUser = targetEmail
-    ? await db.query.users.findFirst({
-        where: or(eq(users.id, session.user.id), eq(users.email, targetEmail)),
-      })
-    : await db.query.users.findFirst({
-        where: eq(users.id, session.user.id),
-      });
+  const dbUser = await db.query.users.findFirst({
+    where: eq(users.id, session.user.id),
+  });
 
   if (!dbUser) {
     return { error: "Usuario no encontrado." };
+  }
+
+  if (dbUser.status === "SUSPENDED") {
+    return { error: "Tu cuenta está suspendida y no puede cambiar de modo." };
   }
 
   if (dbUser.role === "CONSUMER") {
@@ -178,11 +172,10 @@ export async function switchToConsumerModeAction() {
     };
   }
 
-  // Verificar si tiene retiros pendientes en curso
   const pendingPayout = await db.query.payouts.findFirst({
     where: and(
       eq(payouts.creatorId, dbUser.id),
-      eq(payouts.status, "PENDING")
+      inArray(payouts.status, ["PENDING", "PROCESSING"])
     ),
   });
 
@@ -204,7 +197,6 @@ export async function switchToConsumerModeAction() {
     })
     .where(eq(users.id, dbUser.id));
 
-  // Ocultar perfil público del catálogo de venta sin borrar sus publicaciones/datos por si reactiva luego
   await db
     .update(profiles)
     .set({

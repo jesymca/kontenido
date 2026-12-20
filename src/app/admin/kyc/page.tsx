@@ -25,7 +25,7 @@ export default async function AdminKycPage() {
     }),
   ]);
 
-  const autoApproveEnabled = autoSettingRow ? autoSettingRow.value !== "0" : true;
+  const autoApproveEnabled = autoSettingRow?.value === "1";
   const uniqueUserIds = Array.from(new Set(allDocs.map((d) => d.userId)));
 
   const [relatedUsers, signedUrlsList] = await Promise.all([

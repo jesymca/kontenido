@@ -18,8 +18,28 @@ const EXT_TO_MIME: Record<string, string> = {
   pdf: "application/pdf",
 };
 
+const ALLOWED_IMAGE_MIMES = new Set([
+  "image/jpeg",
+  "image/jpg",
+  "image/png",
+  "image/webp",
+  "image/gif",
+  "image/heic",
+  "image/heif",
+  "image/avif",
+]);
+
+const ALLOWED_VIDEO_MIMES = new Set([
+  "video/mp4",
+  "video/quicktime",
+  "video/webm",
+  "video/x-matroska",
+  "video/3gpp",
+]);
+
 const MAX_IMAGE_BYTES = 15 * 1024 * 1024;
 const MAX_VIDEO_BYTES = 500 * 1024 * 1024;
+const MAX_PDF_BYTES = 15 * 1024 * 1024;
 
 export interface UploadTarget {
   bucket: string;
@@ -64,7 +84,7 @@ export function sanitizeUploadFilename(rawFilename: string, fallbackExt: string)
 }
 
 /**
- * Valida archivo y resuelve bucket y clave destino en Cloudflare R2.
+ * Valida archivo (con allowlist estricta sin SVG/HTML y tamaño > 0) y resuelve bucket y clave destino en Cloudflare R2.
  */
 export function resolveUploadTarget(params: {
   userId: string;
@@ -83,23 +103,39 @@ export function resolveUploadTarget(params: {
     return { ok: false, error: "Tipo de archivo requerido", status: 400 };
   }
 
-  const isImage = contentType.startsWith("image/");
-  const isVideo = contentType.startsWith("video/");
+  const isImage = ALLOWED_IMAGE_MIMES.has(contentType);
+  const isVideo = ALLOWED_VIDEO_MIMES.has(contentType);
+  const isPdf = contentType === "application/pdf";
 
-  if (!isImage && !isVideo && contentType !== "application/pdf") {
+  if (!isImage && !isVideo && !isPdf) {
     return {
       ok: false,
-      error: "Formato no permitido. Solo imágenes, videos o PDF.",
+      error: "Formato no permitido. Solo imágenes seguras (JPEG/PNG/WebP/GIF/HEIC/AVIF), videos o PDF.",
       status: 400,
     };
   }
 
-  const sizeBytes = Number(params.sizeBytes) || 0;
+  const category = params.category || "post";
+  if (isPdf && category !== "kyc") {
+    return {
+      ok: false,
+      error: "Los archivos PDF solo están permitidos en verificación KYC.",
+      status: 400,
+    };
+  }
+
+  const sizeBytes = Number(params.sizeBytes);
+  if (!Number.isFinite(sizeBytes) || sizeBytes <= 0) {
+    return { ok: false, error: "El tamaño del archivo debe ser mayor a 0 bytes.", status: 400 };
+  }
   if (isImage && sizeBytes > MAX_IMAGE_BYTES) {
     return { ok: false, error: "Las imágenes no pueden superar los 15MB", status: 400 };
   }
   if (isVideo && sizeBytes > MAX_VIDEO_BYTES) {
     return { ok: false, error: "Los videos no pueden superar los 500MB", status: 400 };
+  }
+  if (isPdf && sizeBytes > MAX_PDF_BYTES) {
+    return { ok: false, error: "Los PDF no pueden superar los 15MB", status: 400 };
   }
 
   const rawExt = rawFilename.split(".").pop()?.toLowerCase().replace(/[^a-z0-9]/g, "");
@@ -120,14 +156,19 @@ export function resolveUploadTarget(params: {
   const safeFilename = sanitizeUploadFilename(rawFilename, fallbackExt);
   const fileExt = safeFilename.split(".").pop()?.toLowerCase() || fallbackExt;
   const uniqueId = crypto.randomUUID();
-  const category = params.category || "post";
 
   let key = "";
   let bucket = BUCKETS.MEDIA;
 
   if (category === "avatar") {
+    if (!isImage) {
+      return { ok: false, error: "Solo se permiten imágenes para avatar.", status: 400 };
+    }
     key = `creators/${params.userId}/avatar/${uniqueId}.${fileExt}`;
   } else if (category === "banner") {
+    if (!isImage) {
+      return { ok: false, error: "Solo se permiten imágenes para portada.", status: 400 };
+    }
     key = `creators/${params.userId}/banner/${uniqueId}.${fileExt}`;
   } else if (category === "kyc") {
     bucket = BUCKETS.PRIVATE;

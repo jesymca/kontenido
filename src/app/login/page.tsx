@@ -1,22 +1,30 @@
 "use client";
 
-import { useState } from "react";
+import { useState, Suspense } from "react";
 import Link from "next/link";
 import Image from "next/image";
-import { useRouter, useSearchParams } from "next/navigation";
-import { Lock, User, ArrowRight, AlertCircle } from "lucide-react";
+import { useSearchParams } from "next/navigation";
+import { User, ArrowRight, AlertCircle } from "lucide-react";
 import { signIn } from "next-auth/react";
 import PasswordInput from "@/components/PasswordInput";
+
+function sanitizeCallbackUrl(raw: string | null): string {
+  if (!raw || !raw.startsWith("/") || raw.startsWith("//")) {
+    return "/";
+  }
+  return raw;
+}
 
 /**
  * Pantalla de inicio de sesión de KONTENIDO
  * Admite autenticación por usuario o correo + clave con "ojito" para ver/ocultar,
  * y Google OAuth con logotipo oficial.
  */
-export default function LoginPage() {
-  const router = useRouter();
+function LoginContent() {
   const searchParams = useSearchParams();
-  const callbackUrl = searchParams.get("callbackUrl") || "/";
+  const callbackUrl = sanitizeCallbackUrl(searchParams.get("callbackUrl"));
+  const registerQuerySuffix =
+    callbackUrl !== "/" ? `&callbackUrl=${encodeURIComponent(callbackUrl)}` : "";
 
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -169,19 +177,19 @@ export default function LoginPage() {
           </p>
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
             <Link
-              href="/registro?rol=creador"
+              href={`/registro?rol=creador${registerQuerySuffix}`}
               className="px-3 py-2 rounded-xl bg-rose-600/15 border border-rose-500/40 text-rose-300 hover:bg-rose-600 hover:text-white text-xs font-bold transition"
             >
               Creador de Contenido
             </Link>
             <Link
-              href="/registro?rol=consumidor"
+              href={`/registro?rol=consumidor${registerQuerySuffix}`}
               className="px-3 py-2 rounded-xl bg-sky-600/15 border border-sky-500/40 text-sky-300 hover:bg-sky-600 hover:text-white text-xs font-bold transition"
             >
               Consumidor
             </Link>
             <Link
-              href="/registro?rol=agencia"
+              href={`/registro?rol=agencia${registerQuerySuffix}`}
               className="px-3 py-2 rounded-xl bg-indigo-600/15 border border-indigo-500/40 text-indigo-300 hover:bg-indigo-600 hover:text-white text-xs font-bold transition"
             >
               Agencia
@@ -190,5 +198,19 @@ export default function LoginPage() {
         </div>
       </div>
     </div>
+  );
+}
+
+export default function LoginPage() {
+  return (
+    <Suspense
+      fallback={
+        <div className="min-h-[calc(100vh-4rem)] flex items-center justify-center p-4 bg-slate-950 text-slate-400 text-sm">
+          Cargando inicio de sesión...
+        </div>
+      }
+    >
+      <LoginContent />
+    </Suspense>
   );
 }

@@ -5,13 +5,12 @@ import { createPostForCreator } from "@/lib/posts";
 export const dynamic = "force-dynamic";
 
 /**
- * Endpoint REST fallback para guardar una nueva publicación cuando la Server Action
- * falla por un error de red o versión desfasada del cliente.
+ * Endpoint REST fallback para guardar una nueva publicación.
  */
 export async function POST(req: Request) {
   try {
     const session = await auth();
-    if (!session?.user) {
+    if (!session?.user?.id) {
       return NextResponse.json({ error: "No autorizado" }, { status: 401 });
     }
 
@@ -33,7 +32,7 @@ export async function POST(req: Request) {
   } catch (err: any) {
     console.error("Error guardando publicación en /api/posts:", err);
     return NextResponse.json(
-      { error: err?.message || "Error al guardar la publicación." },
+      { error: "Error al guardar la publicación." },
       { status: 500 }
     );
   }
