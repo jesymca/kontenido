@@ -1,7 +1,8 @@
 "use client";
 
 import { useState } from "react";
-import { Coins, Check, AlertCircle, Sparkles, Calendar, ChevronDown } from "lucide-react";
+import { usePathname } from "next/navigation";
+import { Coins, Check, AlertCircle, Sparkles } from "lucide-react";
 import { subscribeToCreatorAction } from "@/actions/commerce";
 import Link from "next/link";
 
@@ -26,6 +27,7 @@ export default function SubscribeButton({
   isSubscriber,
   plans = [],
 }: Props) {
+  const pathname = usePathname() || "/";
   const [showModal, setShowModal] = useState(false);
   const [selectedPlanId, setSelectedPlanId] = useState<string | undefined>(
     plans.length > 0 ? plans[0].id : undefined
@@ -33,11 +35,21 @@ export default function SubscribeButton({
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [needsRecharge, setNeedsRecharge] = useState(false);
+  const [needsAuth, setNeedsAuth] = useState(false);
+
+  const selectedPlan = plans.find((p) => p.id === selectedPlanId);
+  const targetAmount = selectedPlan?.priceKoin ?? priceKoin;
+  const rechargeHref = `/cuenta?tab=recargar&amount=${encodeURIComponent(
+    String(targetAmount)
+  )}&returnTo=${encodeURIComponent(pathname)}`;
+  const loginHref = `/login?callbackUrl=${encodeURIComponent(pathname)}`;
+  const registerHref = `/registro?rol=consumidor&callbackUrl=${encodeURIComponent(pathname)}`;
 
   const handleSubscribe = async (planId?: string) => {
     setLoading(true);
     setError(null);
     setNeedsRecharge(false);
+    setNeedsAuth(false);
 
     try {
       const res = await subscribeToCreatorAction(creatorId, planId);
@@ -45,6 +57,8 @@ export default function SubscribeButton({
         setError(res.error);
         if (res.needsRecharge) {
           setNeedsRecharge(true);
+        } else if (res.error.toLowerCase().includes("sesión")) {
+          setNeedsAuth(true);
         }
         setLoading(false);
         return;
@@ -97,13 +111,30 @@ export default function SubscribeButton({
         </div>
       )}
 
+      {needsAuth && !showModal && (
+        <div className="flex flex-wrap items-center justify-end gap-2 mt-1">
+          <Link
+            href={loginHref}
+            className="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-white text-[11px] font-bold transition"
+          >
+            Iniciar sesión
+          </Link>
+          <Link
+            href={registerHref}
+            className="px-3 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-[11px] font-bold transition"
+          >
+            Crear cuenta gratis
+          </Link>
+        </div>
+      )}
+
       {needsRecharge && !showModal && (
         <Link
-          href="/cuenta"
+          href={rechargeHref}
           className="text-xs text-amber-400 hover:underline font-bold mt-1 flex items-center gap-1"
         >
           <Coins className="w-3.5 h-3.5" />
-          Recargar saldo KOIN en tu billetera
+          Recargar {targetAmount} KOIN y volver aquí →
         </Link>
       )}
 
@@ -130,6 +161,26 @@ export default function SubscribeButton({
               </div>
             )}
 
+            {needsAuth && (
+              <div className="mb-4 p-3 bg-slate-950 border border-slate-700 rounded-xl text-xs flex flex-wrap items-center justify-between gap-2">
+                <span className="text-slate-300">Inicia sesión para completar tu suscripción.</span>
+                <div className="flex items-center gap-2">
+                  <Link
+                    href={loginHref}
+                    className="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-white font-bold"
+                  >
+                    Iniciar sesión
+                  </Link>
+                  <Link
+                    href={registerHref}
+                    className="px-3 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-700 text-white font-bold"
+                  >
+                    Crear cuenta
+                  </Link>
+                </div>
+              </div>
+            )}
+
             {needsRecharge && (
               <div className="mb-4 p-3 bg-amber-950/60 border border-amber-500/40 rounded-xl text-amber-300 text-xs flex items-center justify-between gap-2">
                 <span className="flex items-center gap-1.5">
@@ -137,10 +188,10 @@ export default function SubscribeButton({
                   Saldo insuficiente para este plan.
                 </span>
                 <Link
-                  href="/cuenta"
+                  href={rechargeHref}
                   className="font-bold underline text-amber-400 hover:text-amber-300 shrink-0"
                 >
-                  Recargar KOIN ➔
+                  Recargar {targetAmount} KOIN ➔
                 </Link>
               </div>
             )}

@@ -35,7 +35,12 @@ import {
 } from "lucide-react";
 
 interface CuentaPageProps {
-  searchParams?: Promise<{ completar?: string }>;
+  searchParams?: Promise<{
+    completar?: string;
+    tab?: string;
+    amount?: string;
+    returnTo?: string;
+  }>;
 }
 
 /**
@@ -46,9 +51,33 @@ export default async function CuentaPage({ searchParams }: CuentaPageProps) {
   await ensureKomestibleSchema();
   const [session, resolvedSearch] = await Promise.all([
     auth(),
-    searchParams ? searchParams : Promise.resolve({} as { completar?: string }),
+    searchParams
+      ? searchParams
+      : Promise.resolve(
+          {} as {
+            completar?: string;
+            tab?: string;
+            amount?: string;
+            returnTo?: string;
+          }
+        ),
   ]);
   if (!session?.user) return null;
+
+  const rawReturnTo = resolvedSearch?.returnTo?.trim() || "";
+  const safeReturnTo =
+    rawReturnTo.startsWith("/") && !rawReturnTo.startsWith("//")
+      ? rawReturnTo
+      : null;
+  const parsedAmountNum = parseFloat(resolvedSearch?.amount || "");
+  const initialAmount =
+    Number.isFinite(parsedAmountNum) && parsedAmountNum > 0
+      ? String(Math.max(1, Number(parsedAmountNum.toFixed(2))))
+      : "";
+  const isRechargeIntent =
+    resolvedSearch?.tab === "recargar" ||
+    Boolean(safeReturnTo) ||
+    Boolean(initialAmount);
 
   const userId = session.user.id;
 
@@ -96,8 +125,32 @@ export default async function CuentaPage({ searchParams }: CuentaPageProps) {
 
   return (
     <div className="container mx-auto px-4 py-8 max-w-5xl">
-      {/* Información Básica del Perfil + Preferencias de KOMESTIBLE (Hombre/Mujer/Pareja/Transgénero) */}
-      {(user?.role || session.user.role) !== "AGENCY" && (
+      {isRechargeIntent && (
+        <div className="mb-6 p-4 bg-gradient-to-r from-amber-950/60 via-slate-900 to-rose-950/50 border border-amber-500/40 rounded-2xl flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-lg">
+          <div className="space-y-0.5">
+            <span className="text-xs font-black text-amber-300 uppercase tracking-wider block">
+              Recarga rápida para desbloquear contenido
+            </span>
+            <p className="text-xs text-slate-300">
+              {initialAmount
+                ? `Recarga al menos ${initialAmount} USDT (${initialAmount} KOIN) para completar tu desbloqueo.`
+                : "Transfiere USDT y reporta tu TX Hash para acreditar KOIN en tu billetera."}
+            </p>
+          </div>
+          {safeReturnTo && (
+            <Link
+              href={safeReturnTo}
+              className="px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-white text-xs font-bold border border-slate-700 flex items-center gap-1.5 shrink-0"
+            >
+              Volver al perfil
+              <ArrowRight className="w-3.5 h-3.5" />
+            </Link>
+          )}
+        </div>
+      )}
+
+      {/* Información Básica del Perfil + Preferencias de KOMESTIBLE (se pospone abajo cuando hay intención directa de recarga) */}
+      {!isRechargeIntent && (user?.role || session.user.role) !== "AGENCY" && (
         <BasicProfileCard
           username={user?.username || session.user.username}
           initialDisplayName={userProfile?.displayName || user?.username || session.user.username}
@@ -110,12 +163,14 @@ export default async function CuentaPage({ searchParams }: CuentaPageProps) {
       )}
 
       {/* Tarjeta explicativa y selector bidireccional Vender vs Consumir */}
-      <AccountModeCard
-        currentRole={user?.role || session.user.role}
-        username={user?.username || session.user.username}
-        isVenezuela={isVenezuela}
-        variant="cuenta"
-      />
+      {!isRechargeIntent && (
+        <AccountModeCard
+          currentRole={user?.role || session.user.role}
+          username={user?.username || session.user.username}
+          isVenezuela={isVenezuela}
+          variant="cuenta"
+        />
+      )}
 
       {/* 1. CABECERA CON SALDO Y NIVEL */}
       <div className="bg-gradient-to-r from-slate-900 via-slate-900 to-slate-950 border border-slate-800 rounded-3xl p-6 sm:p-8 shadow-2xl mb-8">
@@ -204,7 +259,8 @@ export default async function CuentaPage({ searchParams }: CuentaPageProps) {
           </div>
       </div>
 
-      {/* Accesos directos de Consumo: Suscripciones, Favoritas, KOMESTIBLE y KOINCIDEN (para Consumidores y Creadoras que también consumen) */}
+      {/* Accesos directos de Consumo (cuando no viene en flujo directo de recarga) */}
+      {!isRechargeIntent && (
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 mb-8">
           <Link
             href="/cuenta/suscripciones"
@@ -286,9 +342,10 @@ export default async function CuentaPage({ searchParams }: CuentaPageProps) {
             <ArrowRight className="w-4 h-4 text-slate-500 group-hover:text-pink-400 group-hover:translate-x-1 transition-transform" />
           </Link>
         </div>
+      )}
 
       {/* SECCIÓN DE CONSUMO (Para cualquier usuario que desee recargar o comprar VIP): RECARGAS USDT Y MEMBRESÍAS VIP */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-8 mb-10">
+      <div id="recargar-koin" className="grid grid-cols-1 lg:grid-cols-2 gap-8 mb-10 scroll-mt-24">
           {/* 2. RECARGAR SALDO CON USDT */}
           <div className="bg-slate-900 border border-slate-800 rounded-3xl p-6 sm:p-7 shadow-xl">
             <div className="flex items-center gap-3 mb-5">
@@ -298,7 +355,7 @@ export default async function CuentaPage({ searchParams }: CuentaPageProps) {
               <div>
                 <h2 className="text-lg font-bold text-white tracking-tight">Recargar KOIN vía USDT</h2>
                 <p className="text-slate-400 text-xs">
-                  Transfiere USDT (Binance) y sube tu comprobante.
+                  Transfiere USDT (TRC20 / BEP20 / Binance Pay) y envía tu comprobante.
                 </p>
               </div>
             </div>
@@ -307,6 +364,8 @@ export default async function CuentaPage({ searchParams }: CuentaPageProps) {
               trc20Address={trc20}
               bep20Address={bep20}
               binancePayId={binancePayId}
+              initialAmount={initialAmount}
+              returnTo={safeReturnTo}
             />
           </div>
 
@@ -404,6 +463,9 @@ export default async function CuentaPage({ searchParams }: CuentaPageProps) {
                       {tx.type === "PURCHASE" && "Compra de Contenido"}
                       {tx.type === "VIP_MEMBERSHIP" && "Membresía VIP"}
                       {tx.type === "CONVERSION" && "Acreditación KOIN"}
+                      {tx.type === "CREATOR_PAYOUT" && "Retiro de Ganancias"}
+                      {tx.type === "REFUND" && "Reembolso KOIN"}
+                      {tx.type === "ADJUSTMENT" && "Ajuste de Saldo"}
                     </td>
                     <td className="py-3 px-4 font-bold text-amber-400">
                       {tx.amountKoin} KOIN
@@ -428,9 +490,16 @@ export default async function CuentaPage({ searchParams }: CuentaPageProps) {
                         </span>
                       )}
                       {tx.status === "REJECTED" && (
-                        <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-red-500/20 text-red-400">
-                          Rechazada
-                        </span>
+                        <div className="space-y-1">
+                          <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-red-500/20 text-red-400 inline-block">
+                            Rechazada
+                          </span>
+                          {tx.notes && (
+                            <p className="text-[11px] text-red-300/90 max-w-xs leading-snug">
+                              {tx.notes}
+                            </p>
+                          )}
+                        </div>
                       )}
                     </td>
                   </tr>
@@ -444,6 +513,20 @@ export default async function CuentaPage({ searchParams }: CuentaPageProps) {
           </div>
         )}
       </div>
+
+      {isRechargeIntent && (user?.role || session.user.role) !== "AGENCY" && (
+        <div className="mt-8">
+          <BasicProfileCard
+            username={user?.username || session.user.username}
+            initialDisplayName={userProfile?.displayName || user?.username || session.user.username}
+            initialBio={userProfile?.bio || ""}
+            initialCountry={user?.country || "VE"}
+            initialGender={user?.gender || null}
+            initialInterestedIn={user?.interestedIn || null}
+            forceOpen={resolvedSearch?.completar === "1"}
+          />
+        </div>
+      )}
     </div>
   );
 }

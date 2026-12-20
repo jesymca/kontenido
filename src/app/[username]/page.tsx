@@ -225,9 +225,18 @@ export default async function PublicProfilePage({ params }: PageProps) {
     purchasedPostIds = new Set(userPurchases.map((p) => p.itemId));
   }
 
-  // 5. Cargar publicaciones activas
+  // 5. Cargar publicaciones activas (solo aprobadas para visitantes; dueña y admin ven todas)
+  const postsWhere =
+    isOwner || isSuperAdmin
+      ? and(eq(posts.creatorId, creator.id), eq(posts.isDeleted, 0))
+      : and(
+          eq(posts.creatorId, creator.id),
+          eq(posts.isDeleted, 0),
+          eq(posts.status, "APPROVED")
+        );
+
   const creatorPosts = await db.query.posts.findMany({
-    where: and(eq(posts.creatorId, creator.id), eq(posts.isDeleted, 0)),
+    where: postsWhere,
     orderBy: [desc(posts.createdAt)],
     with: {
       media: true,
@@ -464,15 +473,17 @@ export default async function PublicProfilePage({ params }: PageProps) {
                 const isPurchased = purchasedPostIds.has(post.id);
                 const isUnlocked = isOwner || isSuperAdmin || isPublicTeaser || (isFreeSubscriber && isSubscriber) || isPurchased;
 
-                // Generar URL prefirmada si está desbloqueado
+                // Generar URL prefirmada ÚNICAMENTE si el post está desbloqueado para este espectador
                 let mediaUrl: string | null = null;
                 const firstMedia = post.media?.[0];
-                if (firstMedia) {
+                const postPhotosCount = post.media?.filter((m) => m.type === "IMAGE").length || 0;
+                const postVideosCount = post.media?.filter((m) => m.type === "VIDEO").length || 0;
+                if (isUnlocked && firstMedia) {
                   try {
                     mediaUrl = await getPresignedDownloadUrl(
                       BUCKETS.MEDIA,
                       firstMedia.originalKey,
-                      isUnlocked ? 900 : 60 // 15min si comprado o teaser libre, 60s si preview
+                      900
                     );
                   } catch (e) {
                     console.error("Error firmando URL:", e);
@@ -580,6 +591,13 @@ export default async function PublicProfilePage({ params }: PageProps) {
                               <h4 className="text-white font-bold text-base mb-1">
                                 Contenido Exclusivo Bloqueado
                               </h4>
+                              {(postPhotosCount > 0 || postVideosCount > 0) && (
+                                <span className="mb-2 inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-slate-900 border border-slate-700 text-[11px] font-semibold text-slate-300">
+                                  {postPhotosCount > 0 ? `${postPhotosCount} ${postPhotosCount === 1 ? "Foto" : "Fotos"}` : ""}
+                                  {postPhotosCount > 0 && postVideosCount > 0 ? " + " : ""}
+                                  {postVideosCount > 0 ? `${postVideosCount} ${postVideosCount === 1 ? "Video" : "Videos"}` : ""}
+                                </span>
+                              )}
                               <p className="text-slate-400 text-xs mb-5 leading-relaxed">
                                 {post.priceKoin > 0
                                   ? `Adquiere este post individual por ${post.priceKoin} KOIN para desbloquearlo de inmediato.`
@@ -593,6 +611,7 @@ export default async function PublicProfilePage({ params }: PageProps) {
                                   creatorId={creator.id}
                                   priceKoin={subscriptionPrice}
                                   isSubscriber={false}
+                                  plans={plans}
                                 />
                               )}
                             </div>

@@ -333,12 +333,17 @@ export default async function HomePage({ searchParams }: HomePageProps) {
   let filteredTotalCount = 0;
 
   try {
+    const publicCreatorBaseWhere = and(
+      eq(users.role, "CREATOR"),
+      eq(users.status, "ACTIVE"),
+      eq(profiles.isPublished, 1)
+    );
     const categoryWhere = categoryValues
       ? and(
-          eq(users.role, "CREATOR"),
+          publicCreatorBaseWhere,
           inArray(profiles.creatorCategory, [...categoryValues])
         )
-      : eq(users.role, "CREATOR");
+      : publicCreatorBaseWhere;
 
     const offset = (requestedPage - 1) * pageSize;
 
@@ -348,7 +353,7 @@ export default async function HomePage({ searchParams }: HomePageProps) {
         .select({ count: sql<number>`count(*)` })
         .from(users)
         .innerJoin(profiles, eq(users.id, profiles.userId))
-        .where(eq(users.role, "CREATOR")),
+        .where(publicCreatorBaseWhere),
       db
         .select({ count: sql<number>`count(*)` })
         .from(users)
@@ -422,7 +427,7 @@ export default async function HomePage({ searchParams }: HomePageProps) {
           })
           .from(users)
           .innerJoin(profiles, eq(users.id, profiles.userId))
-          .where(and(eq(users.role, "CREATOR"), inArray(users.id, topFavIds)));
+          .where(and(publicCreatorBaseWhere, inArray(users.id, topFavIds)));
 
         const rowById = new Map(fetched.map((f) => [f.id, f]));
         rawTopFavs = topFavIds
@@ -450,7 +455,7 @@ export default async function HomePage({ searchParams }: HomePageProps) {
           })
           .from(users)
           .innerJoin(profiles, eq(users.id, profiles.userId))
-          .where(eq(users.role, "CREATOR"))
+          .where(publicCreatorBaseWhere)
           .orderBy(desc(profiles.likesCount), desc(users.level))
           .limit(8);
       }
@@ -500,15 +505,23 @@ export default async function HomePage({ searchParams }: HomePageProps) {
           </h1>
 
           <p className="text-base sm:text-lg md:text-xl text-slate-300 max-w-2xl mx-auto leading-relaxed mb-8">
-            Monetiza tu comunidad con suscripciones en <strong>KOIN (USDT)</strong>. Cobra directamente en <strong>USDT (Binance / Wallet)</strong> en cualquier país, o en <strong>PagoMóvil y Bancos Nacionales</strong> en Venezuela.
+            Fans recargan con <strong>USDT (TRC20 / BEP20 / Binance Pay)</strong> en <strong>KOIN (1:1 USDT)</strong>. Creadoras retiran directo en <strong>USDT</strong> en todo el mundo o en <strong>PagoMóvil y 30 Bancos Nacionales</strong> en Venezuela.
           </p>
 
           <div className="flex flex-col sm:flex-row items-center justify-center gap-3.5">
             <Link
-              href={session ? "/panel" : "/registro?rol=creador"}
+              href="#directorio-creadores"
               className="w-full sm:w-auto flex items-center justify-center gap-2 px-7 py-4 rounded-2xl bg-rose-600 hover:bg-rose-700 text-white font-bold text-base transition shadow-xl shadow-rose-600/30 hover:scale-105"
             >
-              <Sparkles className="w-5 h-5" />
+              Explorar Creadores
+              <ArrowRight className="w-4 h-4" />
+            </Link>
+
+            <Link
+              href={session ? "/panel" : "/registro?rol=creador"}
+              className="w-full sm:w-auto flex items-center justify-center gap-2 px-7 py-4 rounded-2xl bg-slate-800 hover:bg-slate-700 text-white font-semibold text-base transition border border-slate-700"
+            >
+              <Sparkles className="w-5 h-5 text-rose-400" />
               {session?.user.role === "CREATOR"
                 ? "Ir a mi Estudio (/panel)"
                 : "Quiero Crear y Vender"}
@@ -520,14 +533,6 @@ export default async function HomePage({ searchParams }: HomePageProps) {
             >
               <Flame className="w-5 h-5 fill-slate-950" />
               Entrar a KOMESTIBLE (Gratis)
-            </Link>
-
-            <Link
-              href="#directorio-creadores"
-              className="w-full sm:w-auto flex items-center justify-center gap-2 px-7 py-4 rounded-2xl bg-slate-800 hover:bg-slate-700 text-white font-semibold text-base transition border border-slate-700"
-            >
-              Explorar Creadores
-              <ArrowRight className="w-4 h-4" />
             </Link>
           </div>
 
@@ -725,7 +730,7 @@ export default async function HomePage({ searchParams }: HomePageProps) {
               Diseñado para Venezuela y Creadores Internacionales
             </h2>
             <p className="text-slate-400 text-sm mt-2">
-              Pagos flexibles: Bolívares (PagoMóvil y 30 bancos) en Venezuela, o 100% directo en USDT para todo el mundo.
+              Recargas globales con USDT (TRC20 / BEP20 / Binance Pay) y retiros para creadoras en PagoMóvil / 30 bancos de Venezuela o 100% directo en USDT.
             </p>
           </div>
 

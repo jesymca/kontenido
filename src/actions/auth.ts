@@ -1,7 +1,7 @@
 "use server";
 
 import { db } from "@/lib/db";
-import { users, profiles, wallets, agencies } from "@/lib/db/schema";
+import { users, profiles, wallets, agencies, auditLog } from "@/lib/db/schema";
 import { ensureChatSchema } from "@/lib/db/initChat";
 import { ensureKomestibleSchema } from "@/lib/db/initKomestible";
 import { eq, or } from "drizzle-orm";
@@ -10,6 +10,41 @@ import { z } from "zod";
 import { signIn } from "@/auth";
 import { AuthError } from "next-auth";
 import { sendWelcomeEmail } from "@/lib/email";
+
+function extractAttributionFromFormData(formData: FormData) {
+  const fields = ["utm_source", "utm_medium", "utm_campaign", "utm_content", "utm_term", "ref"] as const;
+  const attribution: Record<string, string> = {};
+  for (const key of fields) {
+    const raw = (formData.get(key) as string | null)?.trim();
+    if (raw) {
+      attribution[key] = raw.replace(/[^a-zA-Z0-9._-]/g, "").slice(0, 80);
+    }
+  }
+  return Object.keys(attribution).length > 0 ? attribution : null;
+}
+
+async function recordRegistrationAttribution(
+  userId: string,
+  role: string,
+  country: string,
+  attribution: Record<string, string> | null,
+  now: string
+) {
+  if (!attribution) return;
+  await db
+    .insert(auditLog)
+    .values({
+      id: crypto.randomUUID(),
+      actorId: userId,
+      action: "USER_REGISTERED_WITH_ATTRIBUTION",
+      entity: "users",
+      entityId: userId,
+      meta: JSON.stringify({ ...attribution, role, country }),
+      ipAddress: "0.0.0.0",
+      createdAt: now,
+    })
+    .catch((err) => console.error("Aviso guardando atribución UTM:", err));
+}
 
 const RESERVED_REGISTER_USERNAMES = new Set([
   "admin",
@@ -156,6 +191,14 @@ export async function registerCreatorAction(formData: FormData) {
     updatedAt: now,
   });
 
+  await recordRegistrationAttribution(
+    userId,
+    "CREATOR",
+    country,
+    extractAttributionFromFormData(formData),
+    now
+  );
+
   // Enviar correo de bienvenida vía Resend sin bloquear el registro
   await sendWelcomeEmail({
     to: email,
@@ -242,6 +285,14 @@ export async function registerConsumerAction(formData: FormData) {
     totalEarnedKoin: 0.0,
     updatedAt: now,
   });
+
+  await recordRegistrationAttribution(
+    userId,
+    "CONSUMER",
+    country,
+    extractAttributionFromFormData(formData),
+    now
+  );
 
   // Enviar correo de bienvenida vía Resend sin bloquear el registro
   await sendWelcomeEmail({
@@ -345,6 +396,14 @@ export async function registerAgencyAction(formData: FormData) {
     status: "ACTIVE",
     createdAt: now,
   });
+
+  await recordRegistrationAttribution(
+    userId,
+    "AGENCY",
+    country,
+    extractAttributionFromFormData(formData),
+    now
+  );
 
   // Enviar correo de bienvenida vía Resend sin bloquear el registro
   await sendWelcomeEmail({

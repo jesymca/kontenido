@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { usePathname } from "next/navigation";
 import { Coins, Unlock, AlertCircle } from "lucide-react";
 import { buyPostAction } from "@/actions/commerce";
 import Link from "next/link";
@@ -11,14 +12,23 @@ interface Props {
 }
 
 export default function BuyPostButton({ postId, priceKoin }: Props) {
+  const pathname = usePathname() || "/";
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [needsRecharge, setNeedsRecharge] = useState(false);
+  const [needsAuth, setNeedsAuth] = useState(false);
+
+  const rechargeHref = `/cuenta?tab=recargar&amount=${encodeURIComponent(
+    String(priceKoin)
+  )}&returnTo=${encodeURIComponent(pathname)}`;
+  const loginHref = `/login?callbackUrl=${encodeURIComponent(pathname)}`;
+  const registerHref = `/registro?rol=consumidor&callbackUrl=${encodeURIComponent(pathname)}`;
 
   const handleBuy = async () => {
     setLoading(true);
     setError(null);
     setNeedsRecharge(false);
+    setNeedsAuth(false);
 
     try {
       const res = await buyPostAction(postId);
@@ -26,6 +36,8 @@ export default function BuyPostButton({ postId, priceKoin }: Props) {
         setError(res.error);
         if (res.needsRecharge) {
           setNeedsRecharge(true);
+        } else if (res.error.toLowerCase().includes("sesión")) {
+          setNeedsAuth(true);
         }
         setLoading(false);
         return;
@@ -56,13 +68,30 @@ export default function BuyPostButton({ postId, priceKoin }: Props) {
         </div>
       )}
 
+      {needsAuth && (
+        <div className="flex flex-wrap items-center justify-center gap-2 mt-1">
+          <Link
+            href={loginHref}
+            className="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-white text-[11px] font-bold transition"
+          >
+            Iniciar sesión
+          </Link>
+          <Link
+            href={registerHref}
+            className="px-3 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-[11px] font-bold transition"
+          >
+            Crear cuenta gratis
+          </Link>
+        </div>
+      )}
+
       {needsRecharge && (
         <Link
-          href="/cuenta"
+          href={rechargeHref}
           className="text-xs text-amber-400 hover:underline font-bold mt-1 flex items-center gap-1"
         >
           <Coins className="w-3.5 h-3.5" />
-          Recargar KOIN en tu billetera
+          Recargar {priceKoin} KOIN y volver aquí →
         </Link>
       )}
     </div>

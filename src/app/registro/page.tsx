@@ -52,10 +52,22 @@ function parseRoleFromParam(raw: string | null): RoleSelection | null {
  * - Luego de crear la cuenta, redirige a completar la información básica del perfil
  *   (identidad HOMBRE / MUJER / PAREJA / TRANSGÉNERO e intereses para KOMESTIBLE).
  */
+function sanitizeSafeRedirect(raw: string | null): string | null {
+  if (!raw || !raw.startsWith("/") || raw.startsWith("//")) {
+    return null;
+  }
+  return raw;
+}
+
+const UTM_PARAMS = ["utm_source", "utm_medium", "utm_campaign", "utm_content", "utm_term", "ref"] as const;
+
 function RegistroContent() {
   const searchParams = useSearchParams();
   const initialParamRole = parseRoleFromParam(
     searchParams.get("rol") || searchParams.get("role") || searchParams.get("tipo")
+  );
+  const safeCallbackUrl = sanitizeSafeRedirect(
+    searchParams.get("callbackUrl") || searchParams.get("returnTo")
   );
 
   // Nunca preseleccionar silenciosamente si el usuario llegó sin parámetro ?rol=
@@ -105,7 +117,7 @@ function RegistroContent() {
         ? "/panel/perfil?completar=1"
         : selectedRole === "AGENCY"
         ? "/agencia?welcome=agency"
-        : "/cuenta?completar=1";
+        : safeCallbackUrl || "/cuenta?completar=1";
 
     signIn("google", { callbackUrl });
   };
@@ -125,6 +137,10 @@ function RegistroContent() {
 
     const formData = new FormData(e.currentTarget);
     formData.set("country", selectedCountry);
+    for (const key of UTM_PARAMS) {
+      const val = searchParams.get(key)?.trim();
+      if (val) formData.set(key, val);
+    }
 
     try {
       const res =
@@ -148,6 +164,8 @@ function RegistroContent() {
           ? "¡Cuenta de Creador de Contenido creada! Llevándote a completar tu perfil básico..."
           : selectedRole === "AGENCY"
           ? "¡Agencia registrada con éxito! Entrando a tu Panel de Agencia..."
+          : safeCallbackUrl
+          ? "¡Cuenta creada con éxito! Volviendo al contenido..."
           : "¡Cuenta de Consumidor de Contenido creada! Llevándote a completar tu perfil básico..."
       );
 
@@ -163,9 +181,11 @@ function RegistroContent() {
             ? "/panel/perfil?completar=1"
             : selectedRole === "AGENCY"
             ? "/agencia"
-            : "/cuenta?completar=1";
+            : safeCallbackUrl || "/cuenta?completar=1";
       } else {
-        window.location.href = "/login";
+        window.location.href = safeCallbackUrl
+          ? `/login?callbackUrl=${encodeURIComponent(safeCallbackUrl)}`
+          : "/login";
       }
     } catch {
       setError("Ocurrió un error inesperado al procesar el registro.");
@@ -399,9 +419,14 @@ function RegistroContent() {
               ))}
             </select>
             <p className="text-[11px] mt-1.5 leading-snug text-slate-400">
-              {isVzla ? (
+              {selectedRole === "CONSUMER" ? (
                 <span>
-                  🇻🇪 <strong className="text-emerald-400">Ecosistema Venezuela:</strong> Pagos y retiros en Bolívares (PagoMóvil / 30 Bancos Nacionales) o Binance USDT.
+                  💎 <strong className="text-sky-400">Recargas KOIN (1:1 USDT):</strong> Recarga tu billetera vía{" "}
+                  <strong>USDT (TRC20 / BEP20) o Binance Pay ID</strong> para suscribirte y desbloquear contenido.
+                </span>
+              ) : isVzla ? (
+                <span>
+                  🇻🇪 <strong className="text-emerald-400">Ecosistema Venezuela:</strong> Retiros para creadoras y agencias en Bolívares (PagoMóvil / 30 Bancos Nacionales) o Binance USDT. Recargas de fans vía USDT.
                 </span>
               ) : (
                 <span>

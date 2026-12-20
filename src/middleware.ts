@@ -33,10 +33,12 @@ export default auth((req) => {
       return NextResponse.redirect(new URL("/suspendido", nextUrl));
     }
 
+    const fullCallback = `${pathname}${nextUrl.search || ""}`;
+
     // 2. Proteger rutas de SUPER_ADMIN (/admin/*)
     if (pathname.startsWith("/admin")) {
       if (!user) {
-        return NextResponse.redirect(new URL(`/login?callbackUrl=${encodeURIComponent(pathname)}`, nextUrl));
+        return NextResponse.redirect(new URL(`/login?callbackUrl=${encodeURIComponent(fullCallback)}`, nextUrl));
       }
       if (user.role !== "SUPER_ADMIN") {
         return NextResponse.redirect(new URL("/", nextUrl));
@@ -47,7 +49,7 @@ export default auth((req) => {
     // La verificación de sesión activa se hace aquí en Edge; la verificación de rol en tiempo real contra Turso DB se realiza en /panel/layout.tsx
     if (pathname.startsWith("/panel")) {
       if (!user) {
-        return NextResponse.redirect(new URL(`/login?callbackUrl=${encodeURIComponent(pathname)}`, nextUrl));
+        return NextResponse.redirect(new URL(`/login?callbackUrl=${encodeURIComponent(fullCallback)}`, nextUrl));
       }
     }
 
@@ -55,14 +57,14 @@ export default auth((req) => {
     // Se requiere sesión activa en el Edge; la verificación de rol y activación de agencia se resuelve en el servidor
     if (pathname.startsWith("/agencia")) {
       if (!user) {
-        return NextResponse.redirect(new URL(`/login?callbackUrl=${encodeURIComponent(pathname)}`, nextUrl));
+        return NextResponse.redirect(new URL(`/login?callbackUrl=${encodeURIComponent(fullCallback)}`, nextUrl));
       }
     }
 
     // 5. Proteger rutas de Consumidor / Billetera (/cuenta/*) y Espacio de Matches (/koinciden/*)
     if (pathname.startsWith("/cuenta") || pathname.startsWith("/koinciden")) {
       if (!user) {
-        return NextResponse.redirect(new URL(`/login?callbackUrl=${encodeURIComponent(pathname)}`, nextUrl));
+        return NextResponse.redirect(new URL(`/login?callbackUrl=${encodeURIComponent(fullCallback)}`, nextUrl));
       }
     }
 
