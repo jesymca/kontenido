@@ -3,6 +3,11 @@ import { auth, signOut } from "@/auth";
 import UserLevelBadge from "./UserLevelBadge";
 import CreatorPanelNav from "./CreatorPanelNav";
 import ConsumerPanelNav, { type SubscribedCreatorItem } from "./ConsumerPanelNav";
+import NavigationDrawer, {
+  NavDrawerProvider,
+  NavDrawerTrigger,
+} from "./NavigationDrawer";
+import { sanitizeUsernameSlug } from "@/lib/urlSafety";
 import { Coins, Shield, Sparkles, LayoutDashboard, LogOut, User, DollarSign, Flame, MessageCircleHeart } from "lucide-react";
 import { db } from "@/lib/db";
 import { wallets, vipMemberships, subscriptions, profiles, komestibleMatches } from "@/lib/db/schema";
@@ -135,29 +140,48 @@ export default async function Navbar() {
   }
 
   const isVenezuela = isVenezuelanUser(effectiveCountry);
+  const safeUsername = sanitizeUsernameSlug(effectiveUsername);
+
+  async function signOutAction() {
+    "use server";
+    await signOut({ redirectTo: "/" });
+  }
+
+  const drawerUser = sessionUser
+    ? {
+        username: safeUsername || effectiveUsername || "usuario",
+        role: effectiveRole,
+        level: effectiveLevel,
+        balanceKoin,
+        kycStatus: effectiveKycStatus,
+        vipBadgeText,
+      }
+    : null;
 
   return (
-    <header className="sticky top-0 z-40 w-full border-b border-slate-800 bg-slate-950/95 backdrop-blur-md overflow-x-clip">
-      <div className="container mx-auto px-3 sm:px-4 py-2 sm:py-2.5 min-h-[3.5rem] sm:min-h-[4rem] flex flex-wrap items-center justify-between gap-x-2 sm:gap-x-3 gap-y-2">
-        {/* Logotipo KONTENIDO y accesos desktop */}
-        <div className="flex items-center gap-3 lg:gap-4 min-w-0">
-          <Link href="/" className="flex items-center gap-1.5 sm:gap-2.5 group shrink-0">
-            <Image
-              src="/img/favicon.svg"
-              alt="KONTENIDO Icon"
-              width={32}
-              height={32}
-              className="w-7 h-7 sm:w-8 sm:h-8 rounded-lg shadow-md group-hover:scale-105 transition-transform shrink-0"
-            />
-            <Image
-              src="/img/logo.png"
-              alt="KONTENIDO"
-              width={165}
-              height={28}
-              priority
-              className="h-4 sm:h-6 md:h-7 w-auto max-w-[96px] sm:max-w-[180px] object-contain shrink-0"
-            />
-          </Link>
+    <NavDrawerProvider>
+      <header className="sticky top-0 z-40 w-full border-b border-slate-800 bg-slate-950/95 backdrop-blur-md overflow-x-clip">
+        <div className="container mx-auto px-3 sm:px-4 py-2 sm:py-2.5 min-h-[3.5rem] sm:min-h-[4rem] flex flex-wrap items-center justify-between gap-x-2 sm:gap-x-3 gap-y-2">
+          {/* Disparador hamburguesa izquierdo, logotipo KONTENIDO y accesos desktop */}
+          <div className="flex items-center gap-2 sm:gap-3 lg:gap-4 min-w-0">
+            <NavDrawerTrigger />
+            <Link href="/" className="flex items-center gap-1.5 sm:gap-2.5 group shrink-0">
+              <Image
+                src="/img/favicon.svg"
+                alt="KONTENIDO Icon"
+                width={32}
+                height={32}
+                className="w-7 h-7 sm:w-8 sm:h-8 rounded-lg shadow-md group-hover:scale-105 transition-transform shrink-0"
+              />
+              <Image
+                src="/img/logo.png"
+                alt="KONTENIDO"
+                width={165}
+                height={28}
+                priority
+                className="h-4 sm:h-6 md:h-7 w-auto max-w-[82px] sm:max-w-[175px] object-contain shrink-0"
+              />
+            </Link>
 
           {/* Accesos rápidos a KOMESTIBLE y KOINCIDEN en pantallas desktop (>= lg) */}
           <div className="hidden lg:flex items-center gap-1.5 shrink-0">
@@ -285,7 +309,7 @@ export default async function Navbar() {
 
               {/* Perfil del usuario */}
               <Link
-                href={`/${effectiveUsername}`}
+                href={safeUsername ? `/${safeUsername}` : "/cuenta"}
                 className="p-1.5 sm:p-2 text-slate-300 hover:text-white rounded-lg hover:bg-slate-800 transition shrink-0"
                 title="Ver mi perfil público"
               >
@@ -293,13 +317,7 @@ export default async function Navbar() {
               </Link>
 
               {/* Botón Cerrar Sesión */}
-              <form
-                action={async () => {
-                  "use server";
-                  await signOut({ redirectTo: "/" });
-                }}
-                className="shrink-0"
-              >
+              <form action={signOutAction} className="shrink-0">
                 <button
                   type="submit"
                   className="p-1.5 sm:p-2 text-slate-400 hover:text-red-400 rounded-lg hover:bg-slate-800 transition cursor-pointer"
@@ -365,5 +383,14 @@ export default async function Navbar() {
         <ConsumerPanelNav subscriptions={consumerSubscriptions} />
       )}
     </header>
+
+    <NavigationDrawer
+      user={drawerUser}
+      subscriptions={consumerSubscriptions}
+      koincidenCount={koincidenCount}
+      isVenezuela={isVenezuela}
+      signOutAction={signOutAction}
+    />
+  </NavDrawerProvider>
   );
 }
