@@ -245,7 +245,7 @@ function CreatorDirectoryCard({
 
         {/* Métricas intuitivas de contenido: Fotos, Videos, Likes y Favoritos */}
         <div
-          className={`grid gap-1.5 py-2 px-2.5 my-3 bg-slate-950/70 border border-slate-800/80 rounded-xl text-center ${
+          className={`grid gap-1 sm:gap-1.5 py-2 px-1.5 sm:px-2.5 my-3 bg-slate-950/70 border border-slate-800/80 rounded-xl text-center ${
             creator.favoritesCount > 0 ? "grid-cols-4" : "grid-cols-3"
           }`}
         >
@@ -553,7 +553,7 @@ export default async function HomePage({ searchParams }: HomePageProps) {
           </div>
 
           {/* Estadísticas rápidas */}
-          <div className="grid grid-cols-3 gap-4 max-w-lg mx-auto mt-12 pt-8 border-t border-slate-800/80 text-center">
+          <div className="grid grid-cols-3 gap-2 sm:gap-4 max-w-lg mx-auto mt-12 pt-8 border-t border-slate-800/80 text-center">
             <div>
               <div className="text-2xl sm:text-3xl font-black text-white">Gratis</div>
               <div className="text-xs text-slate-400 mt-1">KOMESTIBLE & KOINCIDEN</div>

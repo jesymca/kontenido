@@ -106,8 +106,42 @@ export default async function AdminInfraccionesPage() {
 
         <div className="bg-slate-900 border border-slate-800 rounded-3xl overflow-hidden shadow-xl">
           {enrichedContactBlocks.length > 0 ? (
-            <div className="overflow-x-auto">
-              <table className="w-full text-left text-xs">
+            <>
+              {/* Tarjetas Móviles (< md) */}
+              <div className="md:hidden divide-y divide-slate-800/70">
+                {enrichedContactBlocks.map((item) => (
+                  <div key={item.id} className="p-4 space-y-2">
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <span className="font-bold text-white text-xs">@{item.username}</span>
+                        {item.userStatus === "SUSPENDED" && (
+                          <span className="ml-2 px-1.5 py-0.5 rounded bg-red-500/20 text-red-400 text-[9px]">
+                            SUSPENDIDO
+                          </span>
+                        )}
+                        <span className="text-[11px] text-slate-400 block mt-0.5">
+                          {new Date(item.createdAt).toLocaleString("es-VE")}
+                        </span>
+                      </div>
+                      <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-500/20 text-amber-300 border border-amber-500/30 shrink-0">
+                        {item.detectedType}
+                      </span>
+                    </div>
+                    <div className="text-xs text-slate-300">
+                      <span className="font-semibold text-white">{item.source}</span>{" "}
+                      <span className="text-slate-500">({item.fieldLabel})</span>
+                    </div>
+                    {item.preview && (
+                      <p className="p-2 rounded-xl bg-slate-950 border border-slate-800 font-mono text-[11px] text-red-300 break-all">
+                        {item.preview}
+                      </p>
+                    )}
+                  </div>
+                ))}
+              </div>
+
+              <div className="hidden md:block overflow-x-auto">
+                <table className="w-full text-left text-xs">
                 <thead className="bg-slate-950 text-slate-400 uppercase tracking-wider text-[10px] border-b border-slate-800">
                   <tr>
                     <th className="py-3.5 px-4">Fecha</th>
@@ -147,7 +181,8 @@ export default async function AdminInfraccionesPage() {
                   ))}
                 </tbody>
               </table>
-            </div>
+              </div>
+            </>
           ) : (
             <div className="text-center py-10 text-slate-500 text-xs">
               No se han registrado intentos bloqueados de contacto externo hasta el momento.
@@ -164,8 +199,40 @@ export default async function AdminInfraccionesPage() {
         </h2>
         <div className="bg-slate-900 border border-slate-800 rounded-3xl overflow-hidden shadow-xl">
           {enrichedInfractions.length > 0 ? (
-            <div className="overflow-x-auto">
-              <table className="w-full text-left text-xs">
+            <>
+              {/* Tarjetas Móviles (< md) */}
+              <div className="md:hidden divide-y divide-slate-800/70">
+                {enrichedInfractions.map((item) => (
+                  <div key={item.id} className="p-4 space-y-2">
+                    <div className="flex items-start justify-between gap-2">
+                      <div>
+                        <span className="font-bold text-white text-xs block">@{item.username}</span>
+                        <span className="text-[11px] text-slate-400 block">
+                          {new Date(item.createdAt).toLocaleString("es-VE")}
+                        </span>
+                      </div>
+                      {item.isSuspended === 1 ? (
+                        <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-red-500/20 text-red-400 border border-red-500/30 shrink-0">
+                          Cuenta Suspendida
+                        </span>
+                      ) : (
+                        <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-amber-500/20 text-amber-400 shrink-0">
+                          Advertencia
+                        </span>
+                      )}
+                    </div>
+                    <p className="font-mono text-[11px] text-red-400 font-semibold break-all">
+                      {item.detectedAction}
+                    </p>
+                    <p className="font-mono text-[11px] text-slate-400 break-all">
+                      IP: {item.ipAddress || "127.0.0.1"}
+                    </p>
+                  </div>
+                ))}
+              </div>
+
+              <div className="hidden md:block overflow-x-auto">
+                <table className="w-full text-left text-xs">
                 <thead className="bg-slate-950 text-slate-400 uppercase tracking-wider text-[10px] border-b border-slate-800">
                   <tr>
                     <th className="py-3.5 px-4">Fecha y Hora</th>
@@ -205,7 +272,8 @@ export default async function AdminInfraccionesPage() {
                   ))}
                 </tbody>
               </table>
-            </div>
+              </div>
+            </>
           ) : (
             <div className="text-center py-12 text-slate-500 text-xs">
               No se han registrado infracciones de descarga hasta el momento.

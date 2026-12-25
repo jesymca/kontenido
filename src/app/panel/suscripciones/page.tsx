@@ -66,8 +66,56 @@ export default async function CreatorSubscriptionsPage() {
           </div>
 
           {activeSubscriptions.length > 0 ? (
-            <div className="overflow-x-auto">
-              <table className="w-full text-left text-xs">
+            <>
+              {/* Tarjetas Móviles (< md) */}
+              <div className="md:hidden divide-y divide-slate-800/70">
+                {activeSubscriptions.map((sub) => {
+                  const endsDate = new Date(sub.endsAt);
+                  const isStillActive = sub.status === "ACTIVE" && endsDate > now;
+                  const diffTime = endsDate.getTime() - now.getTime();
+                  const remainingDays = Math.ceil(diffTime / (1000 * 60 * 60 * 24));
+
+                  return (
+                    <div key={sub.id} className="py-4 space-y-2.5">
+                      <div className="flex items-start justify-between gap-2">
+                        <UserLevelBadge
+                          level={sub.subscriber?.level || 0}
+                          username={sub.subscriber?.username || "Usuario"}
+                          role={sub.subscriber?.role}
+                        />
+                        {isStillActive ? (
+                          <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-emerald-500/20 text-emerald-400 border border-emerald-500/30 shrink-0">
+                            <CheckCircle2 className="w-3 h-3" /> Activa
+                          </span>
+                        ) : (
+                          <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-semibold bg-slate-800 text-slate-400 shrink-0">
+                            <Clock className="w-3 h-3" /> Vencida
+                          </span>
+                        )}
+                      </div>
+                      <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                        <span className="text-white font-semibold">
+                          {sub.plan?.name || `Plan ${sub.durationDays || 30} días`}
+                        </span>
+                        <span className="font-bold text-amber-400">
+                          {sub.priceKoinSnapshot.toFixed(2)} KOIN
+                        </span>
+                      </div>
+                      <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-400">
+                        <span>Inicio: {new Date(sub.startsAt).toLocaleDateString("es-VE")}</span>
+                        <span className="flex items-center gap-1">
+                          <Calendar className="w-3 h-3 text-slate-500" />
+                          Vence: {endsDate.toLocaleDateString("es-VE")}
+                          {isStillActive && remainingDays > 0 && ` (${remainingDays}d)`}
+                        </span>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+
+              <div className="hidden md:block overflow-x-auto">
+                <table className="w-full text-left text-xs">
                 <thead className="bg-slate-950 text-slate-400 uppercase tracking-wider text-[10px] border-b border-slate-800">
                   <tr>
                     <th className="py-3 px-4">Cliente</th>
@@ -135,7 +183,8 @@ export default async function CreatorSubscriptionsPage() {
                   })}
                 </tbody>
               </table>
-            </div>
+              </div>
+            </>
           ) : (
             <div className="text-center py-12 text-slate-500 text-xs">
               Aún no tienes clientes suscritos a tus planes. Comparte tu enlace para conseguir tus primeros suscriptores.

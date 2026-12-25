@@ -136,7 +136,24 @@ describe("2. navigationCatalog — Menú del Drawer seguro por rol", () => {
       role: "SUPER_ADMIN",
       username: "admin",
     });
-    assert.ok(admin.flatMap((s) => s.items.map((i) => i.href)).includes("/admin"));
+    const adminHrefs = admin.flatMap((s) => s.items.map((i) => i.href));
+    for (const expectedRoute of [
+      "/admin",
+      "/admin/usuarios",
+      "/admin/komestible",
+      "/admin/comisiones",
+      "/admin/niveles",
+      "/admin/membresias",
+      "/admin/recargas",
+      "/admin/contenido",
+      "/admin/kyc",
+      "/admin/payouts",
+      "/admin/infracciones",
+      "/admin/correos",
+      "/admin/settings",
+    ]) {
+      assert.ok(adminHrefs.includes(expectedRoute), `Falta ruta admin en Drawer: ${expectedRoute}`);
+    }
   });
 
   test("descarta usernames maliciosos y enlaces inseguros en createSafeDrawerLink", () => {
@@ -274,6 +291,28 @@ describe("4. Higiene de código — Sin sinks XSS ni target=_blank sin rel=noope
     assert.ok(drawerSrc.includes("translate-x-0"));
     assert.ok(drawerSrc.includes('"Escape"'));
     assert.ok(drawerSrc.includes('"Tab"'));
+  });
+
+  test("AdminUsersTable y AdminSidebarNav implementan tarjetas móviles, modal scrollable, Escape y sanitización", () => {
+    const adminUsersSrc = fs.readFileSync(
+      path.join(ROOT_DIR, "src/components/AdminUsersTable.tsx"),
+      "utf8"
+    );
+    assert.ok(adminUsersSrc.includes("md:hidden"));
+    assert.ok(adminUsersSrc.includes("hidden md:block"));
+    assert.ok(adminUsersSrc.includes("max-h-[90vh]"));
+    assert.ok(adminUsersSrc.includes("sanitizeUsernameSlug"));
+    assert.ok(adminUsersSrc.includes("sanitizeNavHref"));
+    assert.ok(adminUsersSrc.includes('"Escape"'));
+    assert.ok(adminUsersSrc.includes("colSpan={8}"));
+
+    const adminNavSrc = fs.readFileSync(
+      path.join(ROOT_DIR, "src/components/AdminSidebarNav.tsx"),
+      "utf8"
+    );
+    assert.ok(adminNavSrc.includes("aria-expanded"));
+    assert.ok(adminNavSrc.includes("aria-controls"));
+    assert.ok(adminNavSrc.includes('"Escape"'));
   });
 
   test("buildKontenidoEmailHtml neutraliza URLs javascript: en plantillas de correo", () => {

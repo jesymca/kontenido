@@ -441,8 +441,71 @@ export default async function CuentaPage({ searchParams }: CuentaPageProps) {
         </h3>
 
         {transactions.length > 0 ? (
-          <div className="overflow-x-auto">
-            <table className="w-full text-left text-xs">
+          <>
+            {/* Tarjetas Móviles (< md) */}
+            <div className="md:hidden divide-y divide-slate-800/70">
+              {transactions.map((tx) => (
+                <div key={tx.id} className="py-3.5 space-y-2">
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <span className="font-semibold text-white text-xs block">
+                        {tx.type === "TOPUP_USDT" && "Recarga USDT"}
+                        {tx.type === "SUBSCRIPTION" && "Suscripción Creadora"}
+                        {tx.type === "PURCHASE" && "Compra de Contenido"}
+                        {tx.type === "VIP_MEMBERSHIP" && "Membresía VIP"}
+                        {tx.type === "CONVERSION" && "Acreditación KOIN"}
+                        {tx.type === "CREATOR_PAYOUT" && "Retiro de Ganancias"}
+                        {tx.type === "REFUND" && "Reembolso KOIN"}
+                        {tx.type === "ADJUSTMENT" && "Ajuste de Saldo"}
+                      </span>
+                      <span className="text-[11px] text-slate-400 block">
+                        {new Date(tx.createdAt).toLocaleString("es-VE")}
+                      </span>
+                    </div>
+                    <div className="text-right shrink-0">
+                      <span className="font-bold text-amber-400 text-xs block">
+                        {tx.amountKoin} KOIN
+                      </span>
+                      {tx.amountUsdt && (
+                        <span className="text-[10px] text-slate-500 block">
+                          (${tx.amountUsdt} USDT)
+                        </span>
+                      )}
+                    </div>
+                  </div>
+                  {tx.reference && (
+                    <p className="font-mono text-[11px] text-slate-400 break-all bg-slate-950 border border-slate-800 rounded-lg px-2.5 py-1.5">
+                      Ref: {tx.reference}
+                    </p>
+                  )}
+                  <div className="flex flex-wrap items-center gap-2">
+                    {tx.status === "CONFIRMED" && (
+                      <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-500/20 text-emerald-400">
+                        Confirmada
+                      </span>
+                    )}
+                    {tx.status === "PENDING" && (
+                      <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-500/20 text-amber-400 animate-pulse">
+                        En Revisión
+                      </span>
+                    )}
+                    {tx.status === "REJECTED" && (
+                      <div className="space-y-1">
+                        <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-red-500/20 text-red-400 inline-block">
+                          Rechazada
+                        </span>
+                        {tx.notes && (
+                          <p className="text-[11px] text-red-300/90 leading-snug">{tx.notes}</p>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                </div>
+              ))}
+            </div>
+
+            <div className="hidden md:block overflow-x-auto">
+              <table className="w-full text-left text-xs">
               <thead className="bg-slate-950 text-slate-400 uppercase tracking-wider text-[10px] border-b border-slate-800">
                 <tr>
                   <th className="py-3 px-4">Fecha</th>
@@ -507,7 +570,8 @@ export default async function CuentaPage({ searchParams }: CuentaPageProps) {
                 ))}
               </tbody>
             </table>
-          </div>
+            </div>
+          </>
         ) : (
           <div className="text-center py-8 text-xs text-slate-500">
             Aún no tienes movimientos registrados en tu billetera.

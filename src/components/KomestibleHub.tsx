@@ -617,7 +617,7 @@ export default function KomestibleHub({
         <div className="space-y-6">
           {/* Estadísticas + Puente para perfilarse como Creadora de Contenido */}
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
-            <div className="lg:col-span-5 bg-slate-900 border border-slate-800 rounded-3xl p-5 grid grid-cols-3 gap-3 text-center">
+            <div className="lg:col-span-5 bg-slate-900 border border-slate-800 rounded-3xl p-4 sm:p-5 grid grid-cols-3 gap-2 sm:gap-3 text-center">
               <div className="p-3 bg-slate-950 rounded-2xl border border-slate-800">
                 <span className="text-xl font-black text-rose-400 block">{totalMyLikes}</span>
                 <span className="text-[10px] text-slate-400 uppercase font-bold">Likes ❤️</span>

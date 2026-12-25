@@ -724,8 +724,37 @@ export default function CreatorWithdrawalHub({
           </div>
 
           {subscribers.length > 0 ? (
-            <div className="overflow-x-auto">
-              <table className="w-full text-left text-xs">
+            <>
+              {/* Tarjetas Móviles (< md) */}
+              <div className="md:hidden divide-y divide-slate-800/70">
+                {subscribers.map((sub) => (
+                  <div key={sub.id} className="py-3.5 space-y-2">
+                    <div className="flex items-start justify-between gap-2">
+                      <UserLevelBadge
+                        level={sub.subscriberLevel}
+                        username={sub.subscriberUsername}
+                        vipBadgeText={sub.vipBadgeText}
+                        vipBadgeColor={sub.vipBadgeColor}
+                      />
+                      <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-emerald-500/20 text-emerald-400 border border-emerald-500/30 shrink-0">
+                        {sub.status === "ACTIVE" ? "Activa" : sub.status}
+                      </span>
+                    </div>
+                    <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                      <span className="font-bold text-white">Pago: {sub.priceKoin.toFixed(2)} KOIN</span>
+                      <span className="font-black text-emerald-400">
+                        Neto: +{sub.creatorNetKoin.toFixed(2)} KOIN
+                      </span>
+                    </div>
+                    <span className="text-[11px] text-slate-400 block">
+                      Inicio: {new Date(sub.startDate).toLocaleDateString("es-VE")}
+                    </span>
+                  </div>
+                ))}
+              </div>
+
+              <div className="hidden md:block overflow-x-auto">
+                <table className="w-full text-left text-xs">
                 <thead className="bg-slate-950 text-slate-400 uppercase tracking-wider text-[10px] border-b border-slate-800">
                   <tr>
                     <th className="py-3.5 px-4">Suscriptor</th>
@@ -764,7 +793,8 @@ export default function CreatorWithdrawalHub({
                   ))}
                 </tbody>
               </table>
-            </div>
+              </div>
+            </>
           ) : (
             <div className="text-center py-12 text-xs text-slate-500 bg-slate-950 rounded-2xl border border-slate-800">
               Aún no tienes suscriptores registrados. Comparte tu enlace de perfil para conseguir tus primeros suscriptores.

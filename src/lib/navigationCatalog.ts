@@ -366,22 +366,52 @@ export function buildDrawerNavigationSections(input: DrawerNavInput): DrawerSect
           icon: "users",
         },
         {
+          id: "agencia",
+          label: "Panel de Agencias",
+          href: "/agencia",
+          icon: "building",
+        },
+        {
+          id: "admin-komestible",
+          label: "KOMESTIBLE & KOINCIDEN",
+          href: "/admin/komestible",
+          icon: "flame",
+        },
+        {
+          id: "admin-commissions",
+          label: "Comisiones de Creadoras",
+          href: "/admin/comisiones",
+          icon: "coins",
+        },
+        {
+          id: "admin-levels",
+          label: "Niveles (0 a 100)",
+          href: "/admin/niveles",
+          icon: "sparkles",
+        },
+        {
+          id: "admin-vip",
+          label: "Membresías VIP",
+          href: "/admin/membresias",
+          icon: "sparkles",
+        },
+        {
           id: "admin-topups",
           label: "Validar Recargas USDT",
           href: "/admin/recargas",
           icon: "coins",
         },
         {
-          id: "admin-kyc",
-          label: "Validación KYC",
-          href: "/admin/kyc",
-          icon: "shield_check",
-        },
-        {
           id: "admin-content",
           label: "Moderación Contenido",
           href: "/admin/contenido",
           icon: "image",
+        },
+        {
+          id: "admin-kyc",
+          label: "Validación KYC",
+          href: "/admin/kyc",
+          icon: "shield_check",
         },
         {
           id: "admin-payouts",
@@ -396,16 +426,16 @@ export function buildDrawerNavigationSections(input: DrawerNavInput): DrawerSect
           icon: "alert",
         },
         {
+          id: "admin-emails",
+          label: "Sistema de Correos",
+          href: "/admin/correos",
+          icon: "message",
+        },
+        {
           id: "admin-settings",
           label: "Configuración General",
           href: "/admin/settings",
           icon: "settings",
-        },
-        {
-          id: "agencia",
-          label: "Panel de Agencias",
-          href: "/agencia",
-          icon: "building",
         },
         {
           id: "panel",

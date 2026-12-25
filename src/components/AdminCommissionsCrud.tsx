@@ -319,7 +319,61 @@ export default function AdminCommissionsCrud({ initialRules, creators }: Props) 
           </p>
         </div>
 
-        <div className="overflow-x-auto">
+        {/* Tarjetas móviles (< md) */}
+        <div className="md:hidden divide-y divide-slate-800/70">
+          {creators.map((c) => (
+            <div key={c.id} className="py-4 space-y-3">
+              <div className="flex items-start justify-between gap-2">
+                <div className="min-w-0">
+                  <UserLevelBadge
+                    level={c.level}
+                    username={c.username}
+                    role="CREATOR"
+                    kycStatus={c.kycStatus}
+                    showRoleBadge
+                  />
+                  <span className="block text-[11px] text-slate-500 mt-1 break-all">
+                    {c.email}
+                  </span>
+                </div>
+                <span className="px-2.5 py-1 rounded-full bg-rose-500/20 border border-rose-500/30 text-rose-400 font-black text-xs shrink-0">
+                  {c.currentFeePct}%
+                </span>
+              </div>
+
+              <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                <span className="font-bold text-amber-400">{c.totalEarnedKoin.toFixed(2)} KOIN</span>
+                <span className="text-slate-300 font-semibold">{c.currentRuleName}</span>
+              </div>
+
+              <form
+                onSubmit={(e) => handleUpdateCreatorLevel(e, c.id)}
+                className="flex items-center gap-2 pt-1"
+              >
+                <input type="hidden" name="creatorId" value={c.id} />
+                <label className="text-[11px] text-slate-400">Nivel:</label>
+                <input
+                  name="level"
+                  type="number"
+                  min={0}
+                  max={100}
+                  defaultValue={c.level}
+                  className="w-20 bg-slate-950 border border-slate-800 rounded-xl py-1.5 px-2.5 text-xs text-white font-bold focus:border-rose-500 focus:outline-hidden"
+                />
+                <button
+                  type="submit"
+                  disabled={savingCreatorId === c.id}
+                  className="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white font-bold rounded-xl text-[11px] flex items-center gap-1 transition cursor-pointer ml-auto"
+                >
+                  <Save className="w-3 h-3" />
+                  {savingCreatorId === c.id ? "..." : "Guardar"}
+                </button>
+              </form>
+            </div>
+          ))}
+        </div>
+
+        <div className="hidden md:block overflow-x-auto">
           <table className="w-full text-left text-xs">
             <thead className="bg-slate-950 text-slate-400 uppercase tracking-wider text-[10px] border-b border-slate-800">
               <tr>

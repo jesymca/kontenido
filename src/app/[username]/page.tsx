@@ -318,9 +318,9 @@ export default async function PublicProfilePage({ params }: PageProps) {
 
       <div className="container mx-auto px-4 max-w-4xl relative -mt-16 sm:-mt-20">
         {/* 2. CABECERA DE PERFIL */}
-        <div className="bg-slate-900 border border-slate-800 rounded-3xl p-6 sm:p-8 shadow-2xl relative mb-8">
+        <div className="bg-slate-900 border border-slate-800 rounded-3xl p-5 sm:p-8 shadow-2xl relative mb-8">
           <div className="flex flex-col sm:flex-row items-start sm:items-end justify-between gap-4 mb-5">
-            <div className="flex items-end gap-4">
+            <div className="flex flex-col sm:flex-row items-start sm:items-end gap-4 w-full sm:w-auto min-w-0">
               {/* Avatar con marco */}
               <div className="w-24 h-24 sm:w-28 sm:h-28 rounded-3xl bg-slate-800 border-4 border-slate-900 flex items-center justify-center text-white font-black text-3xl shadow-xl overflow-hidden shrink-0">
                 {avatarUrl ? (
@@ -330,7 +330,7 @@ export default async function PublicProfilePage({ params }: PageProps) {
                 )}
               </div>
 
-              <div>
+              <div className="min-w-0 w-full sm:w-auto">
                 <UserLevelBadge
                   level={creator.level || 0}
                   username={creator.username}
@@ -341,7 +341,7 @@ export default async function PublicProfilePage({ params }: PageProps) {
                   isAiGenerated={profile?.isAiGenerated === 1}
                   showRoleBadge
                 />
-                <h1 className="text-2xl sm:text-3xl font-black text-white mt-1 flex items-center gap-2.5 flex-wrap">
+                <h1 className="text-xl sm:text-3xl font-black text-white mt-1.5 flex items-center gap-2 sm:gap-2.5 flex-wrap break-words">
                   <span>{profile?.displayName || creator.username}</span>
                   <span
                     className={`text-[11px] px-2.5 py-0.5 rounded-full border font-bold ${categoryMeta.badgeClass}`}
@@ -495,7 +495,7 @@ export default async function PublicProfilePage({ params }: PageProps) {
                     key={post.id}
                     className="bg-slate-900 border border-slate-800 rounded-3xl overflow-hidden shadow-xl"
                   >
-                    <div className="p-5 flex items-center justify-between border-b border-slate-800/80">
+                    <div className="p-4 sm:p-5 flex flex-wrap items-center justify-between gap-2 border-b border-slate-800/80">
                       <div>
                         <h3 className="text-white font-bold text-base">{post.title}</h3>
                         <span className="text-[11px] text-slate-500 flex items-center gap-1 mt-0.5">

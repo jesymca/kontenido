@@ -511,7 +511,78 @@ export default function AdminKomestibleManager({
       {/* TAB 3: CUOTAS DE USUARIOS HOMBRES */}
       {activeTab === "quotas" && (
         <div className="bg-slate-900 border border-slate-800 rounded-3xl overflow-hidden shadow-xl">
-          <div className="overflow-x-auto">
+          {/* Vista Móvil (< md) */}
+          <div className="md:hidden divide-y divide-slate-800/70">
+            {maleUsers.length > 0 ? (
+              maleUsers.map((u) => (
+                <div key={u.id} className="p-4 space-y-3">
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <strong className="text-white text-sm block truncate">@{u.username}</strong>
+                      <span className="text-[11px] text-slate-400">
+                        {getCountryMeta(u.country).flag} {getCountryMeta(u.country).name} • {u.role}
+                      </span>
+                    </div>
+                    <span
+                      className={`px-2 py-0.5 rounded-full text-[10px] font-black shrink-0 ${
+                        u.remaining > 0
+                          ? "bg-emerald-500/20 text-emerald-400"
+                          : "bg-red-500/20 text-red-400"
+                      }`}
+                    >
+                      {u.remaining} disp.
+                    </span>
+                  </div>
+
+                  <div className="text-xs text-slate-300">
+                    Usados ({config.maleLimitPeriod}):{" "}
+                    <strong className="text-white">
+                      {u.likesUsedInPeriod} / {u.effectiveLimit}
+                    </strong>{" "}
+                    <span className="text-[11px] text-slate-500">(Histórico: {u.totalLikesGiven})</span>
+                  </div>
+
+                  <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                    <div className="flex items-center gap-1.5">
+                      <input
+                        type="number"
+                        min="0"
+                        value={bonusDrafts[u.id] ?? "0"}
+                        onChange={(e) =>
+                          setBonusDrafts((prev) => ({ ...prev, [u.id]: e.target.value }))
+                        }
+                        className="w-20 bg-slate-950 border border-slate-800 rounded-lg px-2 py-1.5 text-xs text-white"
+                      />
+                      <button
+                        type="button"
+                        disabled={busyId === u.id}
+                        onClick={() => handleSaveBonus(u.id)}
+                        className="px-2.5 py-1.5 bg-amber-500 hover:bg-amber-600 text-slate-950 font-bold rounded-lg text-[11px]"
+                      >
+                        Aplicar
+                      </button>
+                    </div>
+
+                    <button
+                      type="button"
+                      disabled={busyId === u.id}
+                      onClick={() => handleResetLikes(u.id, u.username)}
+                      className="px-3 py-1.5 bg-slate-800 hover:bg-slate-700 text-slate-200 rounded-xl text-[11px] font-semibold inline-flex items-center gap-1"
+                    >
+                      <RotateCcw className="w-3 h-3" />
+                      Reiniciar Likes
+                    </button>
+                  </div>
+                </div>
+              ))
+            ) : (
+              <div className="py-10 px-4 text-center text-slate-500 text-xs">
+                Aún no hay usuarios registrados como HOMBRE.
+              </div>
+            )}
+          </div>
+
+          <div className="hidden md:block overflow-x-auto">
             <table className="w-full text-left text-xs">
               <thead className="bg-slate-950 text-slate-400 uppercase text-[10px] border-b border-slate-800">
                 <tr>
@@ -599,7 +670,60 @@ export default function AdminKomestibleManager({
       {/* TAB 4: MATCHES EN KOINCIDEN */}
       {activeTab === "matches" && (
         <div className="bg-slate-900 border border-slate-800 rounded-3xl overflow-hidden shadow-xl">
-          <div className="overflow-x-auto">
+          {/* Vista Móvil (< md) */}
+          <div className="md:hidden divide-y divide-slate-800/70">
+            {matches.length > 0 ? (
+              matches.map((m) => (
+                <div key={m.id} className="p-4 space-y-2.5">
+                  <div className="flex items-start justify-between gap-2">
+                    <span className="font-bold text-white text-xs break-words">
+                      @{m.userAUsername} ❤️ @{m.userBUsername}
+                    </span>
+                    <span
+                      className={`px-2 py-0.5 rounded-full text-[10px] font-bold shrink-0 ${
+                        m.status === "ACTIVE"
+                          ? "bg-emerald-500/20 text-emerald-400"
+                          : "bg-red-500/20 text-red-400"
+                      }`}
+                    >
+                      {m.status}
+                    </span>
+                  </div>
+                  <div className="flex items-center justify-between text-[11px] text-slate-400">
+                    <span>{m.messagesCount} mensajes</span>
+                    <span>{new Date(m.createdAt).toLocaleString("es-VE")}</span>
+                  </div>
+                  <div className="pt-1 flex justify-end">
+                    {m.status === "ACTIVE" ? (
+                      <button
+                        type="button"
+                        disabled={busyId === m.id}
+                        onClick={() => handleToggleMatch(m.id, "BLOCKED")}
+                        className="px-3 py-1.5 bg-red-950/60 hover:bg-red-900 text-red-300 border border-red-500/30 rounded-lg text-[11px] font-bold inline-flex items-center gap-1"
+                      >
+                        <ShieldAlert className="w-3 h-3" /> Bloquear Match
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        disabled={busyId === m.id}
+                        onClick={() => handleToggleMatch(m.id, "ACTIVE")}
+                        className="px-3 py-1.5 bg-emerald-600/20 hover:bg-emerald-600/30 text-emerald-300 border border-emerald-500/30 rounded-lg text-[11px] font-bold"
+                      >
+                        Reactivar
+                      </button>
+                    )}
+                  </div>
+                </div>
+              ))
+            ) : (
+              <div className="py-10 px-4 text-center text-slate-500 text-xs">
+                Aún no existen matches registrados en KOINCIDEN.
+              </div>
+            )}
+          </div>
+
+          <div className="hidden md:block overflow-x-auto">
             <table className="w-full text-left text-xs">
               <thead className="bg-slate-950 text-slate-400 uppercase text-[10px] border-b border-slate-800">
                 <tr>

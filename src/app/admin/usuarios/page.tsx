@@ -41,11 +41,11 @@ export default async function AdminUsuariosPage() {
   }
 
   return (
-    <div className="space-y-6 max-w-6xl">
+    <div className="space-y-6 max-w-6xl w-full min-w-0">
       <div>
-        <h1 className="text-2xl font-black text-white tracking-tight flex items-center gap-2">
-          <Users className="w-6 h-6 text-rose-500" />
-          Gestión y CRUD de Usuarios
+        <h1 className="text-xl sm:text-2xl font-black text-white tracking-tight flex items-center gap-2 flex-wrap">
+          <Users className="w-6 h-6 text-rose-500 shrink-0" />
+          <span>Gestión y CRUD de Usuarios</span>
         </h1>
         <p className="text-slate-400 text-xs sm:text-sm mt-1">
           Control total: cambio de roles, modificación de niveles (0 a 100), asignación de membresías VIP y suspensión inmediata.

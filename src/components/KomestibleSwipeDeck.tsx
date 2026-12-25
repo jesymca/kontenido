@@ -302,7 +302,7 @@ export default function KomestibleSwipeDeck({
       {topCard && currentPhoto ? (
         <>
           {/* PILA DE TARJETAS DESLIZABLES (SWIPE CARD STACK) */}
-          <div className="relative w-full max-w-[400px] h-[540px] sm:h-[580px] select-none touch-none">
+          <div className="relative w-full max-w-[400px] h-[min(520px,65vh)] sm:h-[580px] select-none touch-none">
             {/* Tarjeta 3 (fondo) */}
             {thirdCard && (
               <div className="absolute inset-0 rounded-3xl bg-slate-900 border border-slate-800/80 scale-[0.91] translate-y-6 opacity-40 pointer-events-none shadow-xl" />
@@ -608,8 +608,8 @@ export default function KomestibleSwipeDeck({
 
       {/* MODAL CELEBRACIÓN DOUBLE OPT-IN MATCH: ¡ES UN KOINCIDEN! */}
       {matchModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/85 backdrop-blur-md animate-in fade-in duration-200">
-          <div className="max-w-sm w-full bg-gradient-to-b from-slate-900 via-slate-900 to-rose-950/60 border border-rose-500/50 rounded-3xl p-7 text-center shadow-2xl relative space-y-5">
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/85 backdrop-blur-md animate-in fade-in duration-200 overflow-y-auto">
+          <div className="max-w-sm w-full bg-gradient-to-b from-slate-900 via-slate-900 to-rose-950/60 border border-rose-500/50 rounded-3xl p-5 sm:p-7 text-center shadow-2xl relative space-y-5 max-h-[90vh] overflow-y-auto">
             <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-rose-500/20 border border-rose-400/40 text-rose-300 text-[11px] font-black uppercase tracking-wider animate-bounce">
               <Heart className="w-3.5 h-3.5 fill-rose-400 text-rose-400" />
               Match Mutuo

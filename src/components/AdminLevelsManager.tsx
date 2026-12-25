@@ -67,22 +67,58 @@ export default function AdminLevelsManager({ initialLevels }: Props) {
         </div>
       </div>
 
-      <div className="flex items-center justify-between gap-4">
+      <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3">
         <input
           type="text"
           value={filter}
           onChange={(e) => setFilter(e.target.value)}
           placeholder="Filtrar por número de nivel o título..."
-          className="bg-slate-900 border border-slate-800 rounded-xl py-2 px-3 text-xs text-white placeholder-slate-500 w-72 focus:border-rose-500 focus:outline-hidden"
+          className="bg-slate-900 border border-slate-800 rounded-xl py-2 px-3 text-xs text-white placeholder-slate-500 w-full sm:w-72 focus:border-rose-500 focus:outline-hidden"
         />
-        <span className="text-xs text-slate-500">
+        <span className="text-xs text-slate-500 sm:text-right">
           Mostrando {filtered.length} de {levels.length} niveles
         </span>
       </div>
 
-      {/* Tabla de Niveles */}
+      {/* Niveles: Tarjetas en móvil (< md) + Tabla en >= md */}
       <div className="bg-slate-900 border border-slate-800 rounded-3xl overflow-hidden shadow-xl">
-        <div className="overflow-x-auto max-h-[600px] overflow-y-auto">
+        <div className="md:hidden divide-y divide-slate-800/70 max-h-[600px] overflow-y-auto">
+          {filtered.map((lvl) => {
+            const frameClass = getLevelFrameClass(lvl.levelNumber);
+            return (
+              <div key={lvl.levelNumber} className="p-4 flex items-start justify-between gap-3">
+                <div className="space-y-1.5 min-w-0">
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <span className={`px-2 py-0.5 rounded text-xs font-bold inline-block ${frameClass}`}>
+                      Lv.{lvl.levelNumber}
+                    </span>
+                    <span className="font-semibold text-white text-xs truncate">{lvl.title}</span>
+                  </div>
+                  <p className="text-amber-400 font-mono text-xs font-medium">
+                    ${lvl.minSpentUsd.toFixed(2)} — ${lvl.maxSpentUsd.toFixed(2)} USD
+                  </p>
+                  {lvl.canDownload === 1 ? (
+                    <span className="text-emerald-400 inline-flex items-center gap-1 font-semibold text-[11px]">
+                      <Download className="w-3.5 h-3.5" /> Descarga Habilitada
+                    </span>
+                  ) : (
+                    <span className="text-slate-500 text-[11px] block">Solo Visualización</span>
+                  )}
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setEditingLevel(lvl)}
+                  aria-label={`Editar nivel ${lvl.levelNumber}`}
+                  className="p-2 text-slate-300 hover:text-white bg-slate-800 hover:bg-slate-700 rounded-xl transition shrink-0 cursor-pointer"
+                >
+                  <Edit2 className="w-4 h-4" />
+                </button>
+              </div>
+            );
+          })}
+        </div>
+
+        <div className="hidden md:block overflow-x-auto max-h-[600px] overflow-y-auto">
           <table className="w-full text-left text-xs">
             <thead className="bg-slate-950 text-slate-400 uppercase tracking-wider text-[10px] border-b border-slate-800 sticky top-0 z-10">
               <tr>
@@ -122,7 +158,8 @@ export default function AdminLevelsManager({ initialLevels }: Props) {
                       <button
                         type="button"
                         onClick={() => setEditingLevel(lvl)}
-                        className="p-1.5 text-slate-400 hover:text-white hover:bg-slate-800 rounded-lg transition"
+                        aria-label={`Editar nivel ${lvl.levelNumber}`}
+                        className="p-1.5 text-slate-400 hover:text-white hover:bg-slate-800 rounded-lg transition cursor-pointer"
                       >
                         <Edit2 className="w-4 h-4" />
                       </button>
@@ -137,16 +174,28 @@ export default function AdminLevelsManager({ initialLevels }: Props) {
 
       {/* Modal de edición de nivel */}
       {editingLevel && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/75 backdrop-blur-xs">
-          <div className="max-w-md w-full bg-slate-900 border border-slate-800 rounded-3xl p-6 shadow-2xl relative">
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/75 backdrop-blur-xs overflow-y-auto"
+          onClick={() => {
+            if (!loading) setEditingLevel(null);
+          }}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            className="max-w-md w-full bg-slate-900 border border-slate-800 rounded-3xl p-5 sm:p-6 shadow-2xl relative max-h-[90vh] overflow-y-auto"
+            onClick={(e) => e.stopPropagation()}
+          >
             <button
+              type="button"
               onClick={() => setEditingLevel(null)}
-              className="absolute top-4 right-4 text-slate-400 hover:text-white p-1"
+              aria-label="Cerrar modal de nivel"
+              className="absolute top-4 right-4 text-slate-400 hover:text-white p-1.5 rounded-xl hover:bg-slate-800 cursor-pointer"
             >
               <X className="w-5 h-5" />
             </button>
 
-            <h3 className="text-lg font-bold text-white mb-4">
+            <h3 className="text-lg font-bold text-white mb-4 pr-8">
               Configurar Nivel {editingLevel.levelNumber}
             </h3>
 
@@ -166,7 +215,7 @@ export default function AdminLevelsManager({ initialLevels }: Props) {
                 />
               </div>
 
-              <div className="grid grid-cols-2 gap-4">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 sm:gap-4">
                 <div>
                   <label className="block text-xs font-semibold text-slate-300 mb-1">
                     Inversión Mínima ($)
@@ -196,7 +245,7 @@ export default function AdminLevelsManager({ initialLevels }: Props) {
                 </div>
               </div>
 
-              <div className="p-3 bg-slate-950 border border-slate-800 rounded-xl flex items-center justify-between">
+              <div className="p-3 bg-slate-950 border border-slate-800 rounded-xl flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                 <div>
                   <span className="text-xs font-bold text-white block">
                     Permiso de Descarga VIP

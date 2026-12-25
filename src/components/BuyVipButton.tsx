@@ -79,8 +79,8 @@ export default function BuyVipButton({
 
       {/* Modal interactivo elegante de confirmación de Membresía VIP */}
       {modalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-md animate-in fade-in duration-200">
-          <div className="bg-slate-900 border border-slate-800 rounded-3xl max-w-md w-full p-6 sm:p-7 shadow-2xl relative flex flex-col">
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/80 backdrop-blur-md animate-in fade-in duration-200 overflow-y-auto">
+          <div className="bg-slate-900 border border-slate-800 rounded-3xl max-w-md w-full p-5 sm:p-7 shadow-2xl relative flex flex-col max-h-[90vh] overflow-y-auto">
             {/* Botón cerrar */}
             <button
               type="button"

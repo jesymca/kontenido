@@ -913,7 +913,7 @@ export default function AdminEmailManager({
                   srcDoc={livePreview.html}
                   sandbox=""
                   className={`h-[640px] rounded-xl bg-[#020617] border-0 transition-all ${
-                    previewDevice === "mobile" ? "w-[360px]" : "w-full"
+                    previewDevice === "mobile" ? "w-full max-w-[360px]" : "w-full"
                   }`}
                 />
               </div>
@@ -1258,7 +1258,7 @@ export default function AdminEmailManager({
                 srcDoc={directUserPreview.html}
                 sandbox=""
                 className={`h-[680px] rounded-xl bg-[#020617] border-0 transition-all ${
-                  directPreviewDevice === "mobile" ? "w-[360px]" : "w-full"
+                  directPreviewDevice === "mobile" ? "w-full max-w-[360px]" : "w-full"
                 }`}
               />
             </div>
@@ -1432,8 +1432,47 @@ export default function AdminEmailManager({
           </div>
 
           {initialLogs.length > 0 ? (
-            <div className="overflow-x-auto">
-              <table className="w-full text-left text-xs">
+            <>
+              {/* Tarjetas Móviles (< md) */}
+              <div className="md:hidden divide-y divide-slate-800/70">
+                {initialLogs.map((log) => (
+                  <div key={log.id} className="py-3.5 space-y-1.5">
+                    <div className="flex items-start justify-between gap-2">
+                      <span className="font-mono text-[11px] text-amber-300 font-bold break-all">
+                        {log.templateKey}
+                      </span>
+                      {log.status === "SENT" && (
+                        <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-500/20 text-emerald-400 border border-emerald-500/30 shrink-0">
+                          Enviado ✓
+                        </span>
+                      )}
+                      {log.status === "FAILED" && (
+                        <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-red-500/20 text-red-400 border border-red-500/30 shrink-0">
+                          Fallido
+                        </span>
+                      )}
+                      {log.status === "SKIPPED" && (
+                        <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-slate-800 text-slate-400 shrink-0">
+                          Omitido
+                        </span>
+                      )}
+                    </div>
+                    <p className="text-xs font-mono text-white break-all">{log.toEmail}</p>
+                    <p className="text-xs text-slate-300 break-words">{log.subject}</p>
+                    <div className="flex items-center justify-between gap-2 text-[11px] text-slate-500">
+                      <span>{new Date(log.createdAt).toLocaleString("es-VE")}</span>
+                    </div>
+                    {(log.errorMessage || log.providerId) && (
+                      <p className={`text-[11px] font-mono break-all ${log.errorMessage ? "text-red-300" : "text-slate-400"}`}>
+                        {log.errorMessage || log.providerId}
+                      </p>
+                    )}
+                  </div>
+                ))}
+              </div>
+
+              <div className="hidden md:block overflow-x-auto">
+                <table className="w-full text-left text-xs">
                 <thead className="bg-slate-950 text-slate-400 uppercase tracking-wider text-[10px] border-b border-slate-800">
                   <tr>
                     <th className="py-3 px-3">Fecha</th>
@@ -1487,7 +1526,8 @@ export default function AdminEmailManager({
                   ))}
                 </tbody>
               </table>
-            </div>
+              </div>
+            </>
           ) : (
             <div className="text-center py-12 text-slate-500 text-xs">
               Aún no se han enviado correos desde la plataforma. Usa el botón &quot;Enviar Prueba&quot; en la pestaña de Plantillas para verificar Resend ahora mismo.

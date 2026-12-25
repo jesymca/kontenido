@@ -327,8 +327,18 @@ export default function AdminPayoutsList({ payouts, paymentMethods }: Props) {
 
       {/* Modal para rechazar y reembolsar retiro */}
       {rejectModalPayout && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm">
-          <div className="max-w-md w-full bg-slate-900 border border-red-500/30 rounded-3xl p-6 shadow-2xl relative">
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/80 backdrop-blur-sm overflow-y-auto"
+          onClick={() => {
+            if (!loadingId) setRejectModalPayout(null);
+          }}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            className="max-w-md w-full bg-slate-900 border border-red-500/30 rounded-3xl p-5 sm:p-6 shadow-2xl relative max-h-[90vh] overflow-y-auto"
+            onClick={(e) => e.stopPropagation()}
+          >
             <h3 className="text-base font-bold text-white mb-1 flex items-center gap-2">
               <XCircle className="w-5 h-5 text-red-400" />
               Rechazar Retiro y Reembolsar Saldo
@@ -375,8 +385,18 @@ export default function AdminPayoutsList({ payouts, paymentMethods }: Props) {
 
       {/* Modal para ingresar Nro. de Transferencia */}
       {activeModalPayout && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm">
-          <div className="max-w-md w-full bg-slate-900 border border-slate-800 rounded-3xl p-6 shadow-2xl relative">
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/80 backdrop-blur-sm overflow-y-auto"
+          onClick={() => {
+            if (!loadingId) setActiveModalPayout(null);
+          }}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            className="max-w-md w-full bg-slate-900 border border-slate-800 rounded-3xl p-5 sm:p-6 shadow-2xl relative max-h-[90vh] overflow-y-auto"
+            onClick={(e) => e.stopPropagation()}
+          >
             <h3 className="text-base font-bold text-white mb-1 flex items-center gap-2">
               <CheckCircle2 className="w-5 h-5 text-emerald-400" />
               Confirmar Liquidación de Pago

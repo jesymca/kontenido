@@ -250,19 +250,34 @@ export default function AdminVipManager({ initialMemberships }: Props) {
 
       {/* Modal Crear / Editar */}
       {(isCreating || editingItem) && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm overflow-y-auto">
-          <div className="max-w-lg w-full bg-slate-900 border border-slate-800 rounded-3xl p-6 shadow-2xl relative my-8">
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/80 backdrop-blur-sm overflow-y-auto"
+          onClick={() => {
+            if (!loading) {
+              setIsCreating(false);
+              setEditingItem(null);
+            }
+          }}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            className="max-w-lg w-full bg-slate-900 border border-slate-800 rounded-3xl p-5 sm:p-6 shadow-2xl relative max-h-[90vh] overflow-y-auto custom-scrollbar"
+            onClick={(e) => e.stopPropagation()}
+          >
             <button
+              type="button"
+              aria-label="Cerrar modal de membresía VIP"
               onClick={() => {
                 setIsCreating(false);
                 setEditingItem(null);
               }}
-              className="absolute top-4 right-4 text-slate-400 hover:text-white p-1 rounded-lg hover:bg-slate-800 transition"
+              className="absolute top-4 right-4 text-slate-400 hover:text-white p-1.5 rounded-lg hover:bg-slate-800 transition cursor-pointer"
             >
               <X className="w-5 h-5" />
             </button>
 
-            <h3 className="text-lg font-bold text-white mb-2">
+            <h3 className="text-lg font-bold text-white mb-2 pr-8">
               {isCreating ? "Crear Membresía VIP" : `Editar "${editingItem?.name}"`}
             </h3>
             <p className="text-xs text-slate-400 mb-4">
@@ -324,7 +339,7 @@ export default function AdminVipManager({ initialMemberships }: Props) {
             <form onSubmit={handleSave} className="space-y-4">
               {editingItem && <input type="hidden" name="id" value={editingItem.id} />}
 
-              <div className="grid grid-cols-2 gap-4">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 sm:gap-4">
                 <div>
                   <label className="block text-xs font-semibold text-slate-300 mb-1">Nombre</label>
                   <input
@@ -351,7 +366,7 @@ export default function AdminVipManager({ initialMemberships }: Props) {
                 </div>
               </div>
 
-              <div className="grid grid-cols-2 gap-4">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 sm:gap-4">
                 <div>
                   <label className="block text-xs font-semibold text-slate-300 mb-1">
                     Frase Corta del Badge
@@ -382,7 +397,7 @@ export default function AdminVipManager({ initialMemberships }: Props) {
                 </div>
               </div>
 
-              <div className="grid grid-cols-2 gap-4">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 sm:gap-4">
                 <div>
                   <label className="block text-xs font-semibold text-slate-300 mb-1">
                     Precio en KOIN
@@ -427,7 +442,7 @@ export default function AdminVipManager({ initialMemberships }: Props) {
                 />
               </div>
 
-              <div className="p-3 bg-slate-950 border border-slate-800 rounded-xl flex items-center justify-between">
+              <div className="p-3 bg-slate-950 border border-slate-800 rounded-xl flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                 <div>
                   <span className="text-xs font-bold text-white block">Permite Descargas</span>
                   <span className="text-[11px] text-slate-500">¿Otorga permiso de descarga VIP?</span>

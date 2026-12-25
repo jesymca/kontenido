@@ -529,7 +529,7 @@ export default function CreatorChatRoom({
       )}
 
       {/* CONTENEDOR PRINCIPAL DEL CHAT */}
-      <div className="bg-slate-900 border border-slate-800 rounded-3xl overflow-hidden shadow-2xl flex flex-col md:flex-row h-[660px]">
+      <div className="bg-slate-900 border border-slate-800 rounded-3xl overflow-hidden shadow-2xl flex flex-col md:flex-row min-h-[520px] h-[calc(100vh-12rem)] max-h-[700px] md:h-[660px] min-w-0">
         {/* 1. LISTA DE CONVERSACIONES (PANEL IZQUIERDO) */}
         <div className="w-full md:w-80 border-b md:border-b-0 md:border-r border-slate-800 bg-slate-950/60 flex flex-col max-h-52 md:max-h-none">
           <div className="p-4 border-b border-slate-800 flex items-center justify-between">
@@ -677,7 +677,7 @@ export default function CreatorChatRoom({
                           }`}
                         >
                           {isPpvLocked ? (
-                            <div className="text-center py-2 px-2 space-y-2.5 min-w-[210px]">
+                            <div className="text-center py-2 px-1 sm:px-2 space-y-2.5 w-full max-w-[260px] min-w-0 sm:min-w-[210px]">
                               <div className="w-10 h-10 rounded-full bg-amber-500/20 border border-amber-500/40 flex items-center justify-center mx-auto">
                                 <Lock className="w-5 h-5 text-amber-400" />
                               </div>
@@ -726,7 +726,7 @@ export default function CreatorChatRoom({
                                   className={`grid gap-2 ${
                                     msg.mediaItems.length === 1
                                       ? "grid-cols-1"
-                                      : "grid-cols-2"
+                                      : "grid-cols-1 sm:grid-cols-2"
                                   }`}
                                   onContextMenu={(e) => e.preventDefault()}
                                 >
