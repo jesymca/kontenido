@@ -293,7 +293,7 @@ describe("4. Higiene de código — Sin sinks XSS ni target=_blank sin rel=noope
     assert.ok(drawerSrc.includes('"Tab"'));
   });
 
-  test("AdminUsersTable y AdminSidebarNav implementan tarjetas móviles, modal scrollable, Escape y sanitización", () => {
+  test("AdminUsersTable implementa tarjetas móviles, modal scrollable, Escape y sanitización; admin/layout centraliza navegación en Drawer", () => {
     const adminUsersSrc = fs.readFileSync(
       path.join(ROOT_DIR, "src/components/AdminUsersTable.tsx"),
       "utf8"
@@ -306,13 +306,12 @@ describe("4. Higiene de código — Sin sinks XSS ni target=_blank sin rel=noope
     assert.ok(adminUsersSrc.includes('"Escape"'));
     assert.ok(adminUsersSrc.includes("colSpan={8}"));
 
-    const adminNavSrc = fs.readFileSync(
-      path.join(ROOT_DIR, "src/components/AdminSidebarNav.tsx"),
+    const adminLayoutSrc = fs.readFileSync(
+      path.join(ROOT_DIR, "src/app/admin/layout.tsx"),
       "utf8"
     );
-    assert.ok(adminNavSrc.includes("aria-expanded"));
-    assert.ok(adminNavSrc.includes("aria-controls"));
-    assert.ok(adminNavSrc.includes('"Escape"'));
+    assert.equal(adminLayoutSrc.includes("AdminSidebarNav"), false);
+    assert.ok(adminLayoutSrc.includes('session.user.role !== "SUPER_ADMIN"'));
   });
 
   test("buildKontenidoEmailHtml neutraliza URLs javascript: en plantillas de correo", () => {

@@ -403,13 +403,13 @@ export function buildDrawerNavigationSections(input: DrawerNavInput): DrawerSect
         },
         {
           id: "admin-content",
-          label: "Moderación Contenido",
+          label: "Moderación de Contenido",
           href: "/admin/contenido",
           icon: "image",
         },
         {
           id: "admin-kyc",
-          label: "Validación KYC",
+          label: "Validación KYC Cédula",
           href: "/admin/kyc",
           icon: "shield_check",
         },
@@ -421,7 +421,7 @@ export function buildDrawerNavigationSections(input: DrawerNavInput): DrawerSect
         },
         {
           id: "admin-infractions",
-          label: "Infracciones",
+          label: "Infracciones Anti-Descarga",
           href: "/admin/infracciones",
           icon: "alert",
         },
