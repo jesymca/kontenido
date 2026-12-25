@@ -5,15 +5,37 @@ import { users } from "@/lib/db/schema";
 import { getPresignedUploadUrl, isR2Configured } from "@/lib/r2";
 import { resolveUploadTarget } from "@/lib/r2/uploads";
 import { eq } from "drizzle-orm";
+import {
+  checkRateLimit,
+  getClientIp,
+  verifySameOriginRequest,
+} from "@/lib/requestSecurity";
 
 /**
  * Endpoint para obtener una URL prefirmada de subida directa a Cloudflare R2.
  */
 export async function POST(req: Request) {
   try {
+    const originCheck = verifySameOriginRequest(req);
+    if (!originCheck.ok) {
+      return NextResponse.json({ error: originCheck.error }, { status: originCheck.status });
+    }
+
     const session = await auth();
     if (!session?.user?.id) {
       return NextResponse.json({ error: "No autorizado" }, { status: 401 });
+    }
+
+    const rate = checkRateLimit({
+      key: `uploads:presigned:${session.user.id}:${getClientIp(req.headers)}`,
+      limit: 30,
+      windowMs: 60 * 1000,
+    });
+    if (!rate.allowed) {
+      return NextResponse.json(
+        { error: "Demasiadas solicitudes de subida. Intenta en unos segundos." },
+        { status: 429, headers: { "Retry-After": String(rate.retryAfterSeconds) } }
+      );
     }
 
     const dbUser = await db.query.users.findFirst({

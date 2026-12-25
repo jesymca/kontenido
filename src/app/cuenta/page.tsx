@@ -15,6 +15,7 @@ import BuyVipButton from "@/components/BuyVipButton";
 import AccountModeCard from "@/components/AccountModeCard";
 import BasicProfileCard from "@/components/BasicProfileCard";
 import { cn, getVipBadgeClass } from "@/lib/utils";
+import { sanitizeCallbackUrl } from "@/lib/urlSafety";
 import { ensureKomestibleSchema } from "@/lib/db/initKomestible";
 import { getCurrentDbUser } from "@/lib/session";
 import { isVenezuelanUser, getCountryMeta } from "@/lib/countries";
@@ -65,10 +66,10 @@ export default async function CuentaPage({ searchParams }: CuentaPageProps) {
   if (!session?.user) return null;
 
   const rawReturnTo = resolvedSearch?.returnTo?.trim() || "";
-  const safeReturnTo =
-    rawReturnTo.startsWith("/") && !rawReturnTo.startsWith("//")
-      ? rawReturnTo
-      : null;
+  const sanitizedReturnTo = rawReturnTo
+    ? sanitizeCallbackUrl(rawReturnTo, "")
+    : "";
+  const safeReturnTo = sanitizedReturnTo || null;
   const parsedAmountNum = parseFloat(resolvedSearch?.amount || "");
   const initialAmount =
     Number.isFinite(parsedAmountNum) && parsedAmountNum > 0

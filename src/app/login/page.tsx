@@ -7,13 +7,7 @@ import { useSearchParams } from "next/navigation";
 import { User, ArrowRight, AlertCircle } from "lucide-react";
 import { signIn } from "next-auth/react";
 import PasswordInput from "@/components/PasswordInput";
-
-function sanitizeCallbackUrl(raw: string | null): string {
-  if (!raw || !raw.startsWith("/") || raw.startsWith("//")) {
-    return "/";
-  }
-  return raw;
-}
+import { sanitizeCallbackUrl } from "@/lib/urlSafety";
 
 /**
  * Pantalla de inicio de sesión de KONTENIDO

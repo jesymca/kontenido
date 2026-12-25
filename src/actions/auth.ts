@@ -14,6 +14,18 @@ import {
   enforceNoExternalContact,
   enforceUsernameNoExternalContact,
 } from "@/lib/contentModerationAudit";
+import { headers } from "next/headers";
+import { checkRateLimit, getClientIp } from "@/lib/requestSecurity";
+import { sanitizeCallbackUrl } from "@/lib/urlSafety";
+
+async function getActionClientIp(): Promise<string> {
+  try {
+    const reqHeaders = await headers();
+    return getClientIp(reqHeaders);
+  } catch {
+    return "0.0.0.0";
+  }
+}
 
 function extractAttributionFromFormData(formData: FormData) {
   const fields = ["utm_source", "utm_medium", "utm_campaign", "utm_content", "utm_term", "ref"] as const;
@@ -118,6 +130,16 @@ const registerConsumerSchema = z.object({
  * Registrar una nueva cuenta de CREADOR
  */
 export async function registerCreatorAction(formData: FormData) {
+  const clientIp = await getActionClientIp();
+  const rate = checkRateLimit({
+    key: `auth:register:${clientIp}`,
+    limit: 10,
+    windowMs: 10 * 60 * 1000,
+  });
+  if (!rate.allowed) {
+    return { error: "Demasiados intentos de registro. Espera unos minutos antes de reintentar." };
+  }
+
   await Promise.all([ensureChatSchema(), ensureKomestibleSchema()]);
 
   const rawGender = normalizeGenderValue(formData.get("gender") as string | null);
@@ -225,6 +247,16 @@ export async function registerCreatorAction(formData: FormData) {
  * Registrar una nueva cuenta de CONSUMIDOR
  */
 export async function registerConsumerAction(formData: FormData) {
+  const clientIp = await getActionClientIp();
+  const rate = checkRateLimit({
+    key: `auth:register:${clientIp}`,
+    limit: 10,
+    windowMs: 10 * 60 * 1000,
+  });
+  if (!rate.allowed) {
+    return { error: "Demasiados intentos de registro. Espera unos minutos antes de reintentar." };
+  }
+
   await Promise.all([ensureChatSchema(), ensureKomestibleSchema()]);
 
   const rawGender = normalizeGenderValue(formData.get("gender") as string | null);
@@ -344,6 +376,16 @@ const registerAgencySchema = z.object({
  * Registrar una nueva cuenta de AGENCIA
  */
 export async function registerAgencyAction(formData: FormData) {
+  const clientIp = await getActionClientIp();
+  const rate = checkRateLimit({
+    key: `auth:register:${clientIp}`,
+    limit: 10,
+    windowMs: 10 * 60 * 1000,
+  });
+  if (!rate.allowed) {
+    return { error: "Demasiados intentos de registro. Espera unos minutos antes de reintentar." };
+  }
+
   await ensureChatSchema();
   await ensureKomestibleSchema();
 
@@ -467,9 +509,19 @@ export async function registerAgencyAction(formData: FormData) {
  * Iniciar sesión mediante credenciales
  */
 export async function loginAction(formData: FormData) {
+  const clientIp = await getActionClientIp();
+  const rate = checkRateLimit({
+    key: `auth:login:${clientIp}`,
+    limit: 15,
+    windowMs: 5 * 60 * 1000,
+  });
+  if (!rate.allowed) {
+    return { error: "Demasiados intentos de inicio de sesión. Espera unos minutos." };
+  }
+
   const identifier = formData.get("identifier") as string;
   const password = formData.get("password") as string;
-  const callbackUrl = (formData.get("callbackUrl") as string) || "/";
+  const callbackUrl = sanitizeCallbackUrl(formData.get("callbackUrl") as string | null, "/");
 
   try {
     await signIn("credentials", {

@@ -610,6 +610,7 @@ export default function AgencyPanelClient({ agency, creators }: Props) {
                     <Link
                       href={`/${c.username}`}
                       target="_blank"
+                      rel="noopener noreferrer"
                       className="py-2.5 px-3 bg-slate-800 hover:bg-slate-700 text-slate-200 rounded-xl text-xs font-bold transition flex items-center gap-1"
                       title="Ver perfil público"
                     >

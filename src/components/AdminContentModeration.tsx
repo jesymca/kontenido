@@ -323,6 +323,7 @@ export default function AdminContentModeration({ posts }: Props) {
                     <Link
                       href={`/${post.creator.username}`}
                       target="_blank"
+                      rel="noopener noreferrer"
                       className="text-xs font-bold text-rose-400 hover:underline inline-flex items-center gap-1"
                     >
                       @{post.creator.username}

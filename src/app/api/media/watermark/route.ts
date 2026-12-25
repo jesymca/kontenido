@@ -10,6 +10,11 @@ import { eq } from "drizzle-orm";
 import fs from "fs/promises";
 import path from "path";
 import os from "os";
+import {
+  checkRateLimit,
+  getClientIp,
+  verifySameOriginRequest,
+} from "@/lib/requestSecurity";
 
 export const dynamic = "force-dynamic";
 
@@ -20,9 +25,26 @@ export const dynamic = "force-dynamic";
  */
 export async function POST(req: NextRequest) {
   try {
+    const originCheck = verifySameOriginRequest(req);
+    if (!originCheck.ok) {
+      return NextResponse.json({ error: originCheck.error }, { status: originCheck.status });
+    }
+
     const session = await auth();
     if (!session?.user?.id) {
       return NextResponse.json({ error: "No autorizado" }, { status: 401 });
+    }
+
+    const rate = checkRateLimit({
+      key: `media:watermark:${session.user.id}:${getClientIp(req.headers)}`,
+      limit: 30,
+      windowMs: 60 * 1000,
+    });
+    if (!rate.allowed) {
+      return NextResponse.json(
+        { error: "Demasiadas solicitudes de firmado. Intenta en unos segundos." },
+        { status: 429, headers: { "Retry-After": String(rate.retryAfterSeconds) } }
+      );
     }
 
     const dbUser = await db.query.users.findFirst({

@@ -109,6 +109,7 @@ export default function AgencyCreatorWorkspace({
         <Link
           href={`/${creator.username}`}
           target="_blank"
+          rel="noopener noreferrer"
           className="px-4 py-2 bg-slate-800 hover:bg-slate-700 text-white rounded-xl text-xs font-bold transition flex items-center gap-1.5 self-start sm:self-auto"
         >
           <span>Ver Perfil Público</span>

@@ -4,6 +4,11 @@ import { db } from "@/lib/db";
 import { downloadInfractions, users, auditLog, posts, mediaAssets } from "@/lib/db/schema";
 import { eq } from "drizzle-orm";
 import { runAtomicTx } from "@/lib/ledger";
+import {
+  checkRateLimit,
+  getClientIp,
+  verifySameOriginRequest,
+} from "@/lib/requestSecurity";
 
 /**
  * Endpoint de seguridad para reportar intentos indebidos de descarga o captura
@@ -11,10 +16,30 @@ import { runAtomicTx } from "@/lib/ledger";
  */
 export async function POST(req: Request) {
   try {
+    const originCheck = verifySameOriginRequest(req);
+    if (!originCheck.ok) {
+      return NextResponse.json(
+        { success: false, message: originCheck.error },
+        { status: originCheck.status }
+      );
+    }
+
     const session = await auth();
 
     if (!session?.user?.id) {
       return NextResponse.json({ success: false, message: "No autenticado" }, { status: 401 });
+    }
+
+    const rate = checkRateLimit({
+      key: `security:infraction:${session.user.id}:${getClientIp(req.headers)}`,
+      limit: 20,
+      windowMs: 60 * 1000,
+    });
+    if (!rate.allowed) {
+      return NextResponse.json(
+        { success: false, message: "Demasiadas solicitudes" },
+        { status: 429, headers: { "Retry-After": String(rate.retryAfterSeconds) } }
+      );
     }
 
     const dbUser = await db.query.users.findFirst({

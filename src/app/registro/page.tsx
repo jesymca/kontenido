@@ -29,6 +29,7 @@ import {
   validateNoExternalContact,
   validateUsernameNoExternalContact,
 } from "@/lib/contentFilter";
+import { sanitizeCallbackUrl } from "@/lib/urlSafety";
 
 type RoleSelection = "CREATOR" | "CONSUMER" | "AGENCY";
 
@@ -57,10 +58,9 @@ function parseRoleFromParam(raw: string | null): RoleSelection | null {
  *   (identidad HOMBRE / MUJER / PAREJA / TRANSGÉNERO e intereses para KOMESTIBLE).
  */
 function sanitizeSafeRedirect(raw: string | null): string | null {
-  if (!raw || !raw.startsWith("/") || raw.startsWith("//")) {
-    return null;
-  }
-  return raw;
+  if (!raw) return null;
+  const safe = sanitizeCallbackUrl(raw, "");
+  return safe || null;
 }
 
 const UTM_PARAMS = ["utm_source", "utm_medium", "utm_campaign", "utm_content", "utm_term", "ref"] as const;

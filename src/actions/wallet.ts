@@ -3,6 +3,7 @@
 import { auth } from "@/auth";
 import { revalidatePath } from "next/cache";
 import { submitTopup, buyVipMembership } from "@/lib/ledger";
+import { checkRateLimit } from "@/lib/requestSecurity";
 
 /**
  * Solicitar recarga de saldo KOIN mediante transferencia de USDT
@@ -12,6 +13,15 @@ export async function submitTopupAction(formData: FormData) {
   const session = await auth();
   if (!session?.user) {
     return { error: "No autorizado" };
+  }
+
+  const rate = checkRateLimit({
+    key: `wallet:topup:${session.user.id}`,
+    limit: 12,
+    windowMs: 10 * 60 * 1000,
+  });
+  if (!rate.allowed) {
+    return { error: "Demasiadas solicitudes de recarga seguidas. Espera unos minutos." };
   }
 
   const amountUsdtRaw = (formData.get("amountUsdt") as string) ?? "";
@@ -45,6 +55,15 @@ export async function buyVipMembershipAction(membershipId: string) {
   const session = await auth();
   if (!session?.user) {
     return { error: "No autorizado" };
+  }
+
+  const rate = checkRateLimit({
+    key: `wallet:vip:${session.user.id}`,
+    limit: 15,
+    windowMs: 5 * 60 * 1000,
+  });
+  if (!rate.allowed) {
+    return { error: "Demasiadas solicitudes en poco tiempo. Espera un momento." };
   }
 
   const result = await buyVipMembership({

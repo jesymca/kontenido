@@ -81,6 +81,7 @@ export default async function PerfilPage({ searchParams }: PerfilPageProps) {
           <Link
             href={`/${session.user.username}`}
             target="_blank"
+            rel="noopener noreferrer"
             className="text-xs text-rose-400 font-bold hover:underline flex items-center gap-1"
           >
             <Eye className="w-3.5 h-3.5" />

@@ -4,6 +4,8 @@
  * vista previa HTML en vivo dentro de /admin/correos.
  */
 
+import { sanitizeNavHref } from "./urlSafety";
+
 export type EmailTemplateKey =
   | "WELCOME"
   | "ACCOUNT_APPROVED"
@@ -380,7 +382,12 @@ export function buildKontenidoEmailHtml(params: {
 }): { subject: string; html: string; text: string } {
   const { global, template, vars, ctaUrlOverride, highlights } = params;
 
-  const baseAppUrl = (global.appUrl || DEFAULT_EMAIL_GLOBAL.appUrl).replace(/\/+$/, "");
+  const rawBaseAppUrl = (global.appUrl || DEFAULT_EMAIL_GLOBAL.appUrl).replace(/\/+$/, "");
+  const safeAppUrlCandidate = sanitizeNavHref(rawBaseAppUrl);
+  const baseAppUrl =
+    safeAppUrlCandidate && safeAppUrlCandidate.startsWith("https://")
+      ? safeAppUrlCandidate.replace(/\/+$/, "")
+      : DEFAULT_EMAIL_GLOBAL.appUrl;
   const allVars: Record<string, string> = {
     appUrl: baseAppUrl,
     ...vars,
@@ -396,9 +403,20 @@ export function buildKontenidoEmailHtml(params: {
   const resolvedCtaPath = template.ctaPath.startsWith("http")
     ? template.ctaPath
     : `${baseAppUrl}${template.ctaPath.startsWith("/") ? "" : "/"}${template.ctaPath}`;
-  const ctaUrl = ctaUrlOverride || resolvedCtaPath;
+  const rawCtaUrl = ctaUrlOverride || resolvedCtaPath;
+  const sanitizedCta = sanitizeNavHref(rawCtaUrl);
+  const ctaUrl =
+    sanitizedCta && sanitizedCta.startsWith("https://")
+      ? sanitizedCta
+      : `${baseAppUrl}/login`;
   const safeCtaUrl = escapeHtml(ctaUrl);
-  const safeLogoUrl = escapeHtml(global.logoUrl || `${baseAppUrl}/img/logo.png`);
+  const rawLogoUrl = global.logoUrl || `${baseAppUrl}/img/logo.png`;
+  const sanitizedLogo = sanitizeNavHref(rawLogoUrl);
+  const safeLogoUrl = escapeHtml(
+    sanitizedLogo && sanitizedLogo.startsWith("https://")
+      ? sanitizedLogo
+      : `${baseAppUrl}/img/logo.png`
+  );
   const year = new Date().getFullYear();
 
   const accentPalette = {
@@ -486,7 +504,7 @@ export function buildKontenidoEmailHtml(params: {
           <!-- Cabecera con Logo Oficial KONTENIDO -->
           <tr>
             <td align="center" style="padding:32px 28px 18px 28px;background:radial-gradient(circle at top center, rgba(225,29,72,0.16), rgba(15,23,42,0) 70%);">
-              <a href="${escapeHtml(baseAppUrl)}" target="_blank" style="text-decoration:none;display:inline-block;">
+              <a href="${escapeHtml(baseAppUrl)}" target="_blank" rel="noopener noreferrer" style="text-decoration:none;display:inline-block;">
                 <img src="${safeLogoUrl}" alt="KONTENIDO" width="190" style="display:block;max-width:190px;height:auto;border:0;margin:0 auto 18px auto;" />
               </a>
 
@@ -510,7 +528,7 @@ export function buildKontenidoEmailHtml(params: {
               <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="margin:26px 0 18px 0;">
                 <tr>
                   <td align="center">
-                    <a href="${safeCtaUrl}" target="_blank" style="display:inline-block;padding:15px 34px;border-radius:14px;background-color:${accentPalette.btnBg};background:${accentPalette.gradient};color:#ffffff;font-size:15px;font-weight:800;text-decoration:none;letter-spacing:0.01em;box-shadow:0 10px 25px rgba(225,29,72,0.35);">
+                    <a href="${safeCtaUrl}" target="_blank" rel="noopener noreferrer" style="display:inline-block;padding:15px 34px;border-radius:14px;background-color:${accentPalette.btnBg};background:${accentPalette.gradient};color:#ffffff;font-size:15px;font-weight:800;text-decoration:none;letter-spacing:0.01em;box-shadow:0 10px 25px rgba(225,29,72,0.35);">
                       ${ctaText}
                     </a>
                   </td>
@@ -519,7 +537,7 @@ export function buildKontenidoEmailHtml(params: {
 
               <p style="margin:0;text-align:center;color:#64748b;font-size:12px;line-height:1.5;">
                 Si el botón no abre automáticamente, copia y pega este enlace en tu navegador:<br />
-                <a href="${safeCtaUrl}" target="_blank" style="color:#fb7185;text-decoration:underline;word-break:break-all;">${safeCtaUrl}</a>
+                <a href="${safeCtaUrl}" target="_blank" rel="noopener noreferrer" style="color:#fb7185;text-decoration:underline;word-break:break-all;">${safeCtaUrl}</a>
               </p>
             </td>
           </tr>
