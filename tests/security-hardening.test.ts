@@ -314,6 +314,25 @@ describe("4. Higiene de código — Sin sinks XSS ni target=_blank sin rel=noope
     assert.ok(adminLayoutSrc.includes('session.user.role !== "SUPER_ADMIN"'));
   });
 
+  test("ningún archivo en src/ usa diálogos nativos alert(), confirm() o prompt()", () => {
+    const files = listFilesRecursive(path.join(ROOT_DIR, "src"));
+    const nativeDialogPattern = /(?:^|[^.\w$])(?:window\.)?(?:alert|confirm|prompt)\s*\(/m;
+    for (const file of files) {
+      const content = fs.readFileSync(file, "utf8");
+      const lines = content.split("\n");
+      lines.forEach((line, idx) => {
+        // Ignorar líneas de comentarios de documentación
+        const trimmed = line.trim();
+        if (trimmed.startsWith("*") || trimmed.startsWith("//")) return;
+        assert.equal(
+          nativeDialogPattern.test(line),
+          false,
+          `Diálogo nativo prohibido en ${path.relative(ROOT_DIR, file)}:${idx + 1} -> ${trimmed}`
+        );
+      });
+    }
+  });
+
   test("buildKontenidoEmailHtml neutraliza URLs javascript: en plantillas de correo", () => {
     const rendered = buildKontenidoEmailHtml({
       global: {

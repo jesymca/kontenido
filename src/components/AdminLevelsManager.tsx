@@ -4,6 +4,7 @@ import { useState } from "react";
 import { saveUserLevelConfigAction } from "@/actions/admin";
 import { Edit2, Check, Download, Shield, Sparkles, X } from "lucide-react";
 import { getLevelFrameClass } from "./UserLevelBadge";
+import { useUiFeedback } from "./UiFeedbackProvider";
 
 interface UserLevelItem {
   id: number;
@@ -21,6 +22,7 @@ interface Props {
 }
 
 export default function AdminLevelsManager({ initialLevels }: Props) {
+  const { notify } = useUiFeedback();
   const [levels, setLevels] = useState(initialLevels);
   const [editingLevel, setEditingLevel] = useState<UserLevelItem | null>(null);
   const [loading, setLoading] = useState(false);
@@ -40,14 +42,14 @@ export default function AdminLevelsManager({ initialLevels }: Props) {
     try {
       const res = await saveUserLevelConfigAction(formData);
       if (res.error) {
-        alert(res.error);
+        notify({ message: res.error, tone: "error" });
         setLoading(false);
         return;
       }
       setEditingLevel(null);
       window.location.reload();
-    } catch (err) {
-      alert("Error guardando configuración de nivel.");
+    } catch {
+      notify({ message: "Error guardando configuración de nivel.", tone: "error" });
       setLoading(false);
     }
   };

@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { Trash2, AlertTriangle, ShieldCheck, X } from "lucide-react";
 import { deletePostWithBackupAction } from "@/actions/creator";
+import { useUiFeedback } from "./UiFeedbackProvider";
 
 interface DeletePostButtonProps {
   postId: string;
@@ -16,6 +17,7 @@ interface DeletePostButtonProps {
  * registro en la plataforma pero siempre debe quedar respaldo de dichos archivos"
  */
 export default function DeletePostButton({ postId, postTitle }: DeletePostButtonProps) {
+  const { notify } = useUiFeedback();
   const [open, setOpen] = useState(false);
   const [loading, setLoading] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
@@ -25,7 +27,7 @@ export default function DeletePostButton({ postId, postTitle }: DeletePostButton
     try {
       const res = await deletePostWithBackupAction(postId);
       if (res.error) {
-        alert(res.error);
+        notify({ message: res.error, tone: "error" });
         setLoading(false);
         return;
       }
@@ -34,8 +36,8 @@ export default function DeletePostButton({ postId, postTitle }: DeletePostButton
         setOpen(false);
         window.location.reload();
       }, 1500);
-    } catch (e) {
-      alert("Error al eliminar la publicación.");
+    } catch {
+      notify({ message: "Error al eliminar la publicación.", tone: "error" });
       setLoading(false);
     }
   };

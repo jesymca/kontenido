@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import UserLevelBadge from "./UserLevelBadge";
 import { updateAdminUserAction, toggleUserSuspensionAction } from "@/actions/admin";
 import CreatorContentModal, { CreatorPostModalItem } from "./CreatorContentModal";
+import { useUiFeedback } from "./UiFeedbackProvider";
 import { COUNTRIES, USER_GENDERS, getCountryMeta, normalizeGenderValue } from "@/lib/countries";
 import { sanitizeNavHref, sanitizeUsernameSlug } from "@/lib/urlSafety";
 import {
@@ -67,6 +68,7 @@ function getSafeProfileHref(username: string): string | null {
 }
 
 export default function AdminUsersTable({ users, memberships }: Props) {
+  const { notify, confirmDialog, promptDialog } = useUiFeedback();
   const [search, setSearch] = useState("");
   const [editingUser, setEditingUser] = useState<UserItem | null>(null);
   const [selectedKycStatus, setSelectedKycStatus] = useState<string>("NONE");
@@ -128,35 +130,63 @@ export default function AdminUsersTable({ users, memberships }: Props) {
     try {
       const res = await updateAdminUserAction(formData);
       if (res.error) {
-        alert(res.error);
+        notify({ message: res.error, tone: "error" });
         setLoading(false);
         return;
       }
       setEditingUser(null);
       window.location.reload();
     } catch {
-      alert("Error actualizando usuario.");
+      notify({ message: "Error actualizando usuario.", tone: "error" });
       setLoading(false);
     }
   };
 
   const handleToggleSuspension = async (u: UserItem) => {
     const isSuspended = u.status === "SUSPENDED";
-    const promptMsg = isSuspended
-      ? "¿Deseas reactivar esta cuenta?"
-      : "Ingresa el motivo de la suspensión para el usuario:";
-
     let reason: string | undefined = undefined;
+
     if (!isSuspended) {
-      const r = prompt(promptMsg, "Intento de descarga no autorizada o infracción de normas");
-      if (r === null) return;
-      reason = r;
+      const inputReason = await promptDialog({
+        title: `Suspender usuario @${u.username}`,
+        message: "Ingresa el motivo de la suspensión para el usuario.",
+        label: "Motivo de suspensión",
+        defaultValue: "Intento de descarga no autorizada o infracción de normas",
+        placeholder: "Describe el motivo de la suspensión...",
+        confirmLabel: "Suspender usuario",
+        cancelLabel: "Cancelar",
+        tone: "danger",
+        multiline: true,
+        minLength: 3,
+      });
+      if (inputReason === null) return;
+      reason = inputReason;
     } else {
-      if (!confirm(promptMsg)) return;
+      const confirmed = await confirmDialog({
+        title: `Reactivar usuario @${u.username}`,
+        message: "¿Deseas reactivar esta cuenta y restaurar su acceso normal en KONTENIDO?",
+        confirmLabel: "Reactivar usuario",
+        cancelLabel: "Cancelar",
+        tone: "emerald",
+      });
+      if (!confirmed) return;
     }
 
-    await toggleUserSuspensionAction(u.id, reason);
-    window.location.reload();
+    try {
+      const res = await toggleUserSuspensionAction(u.id, reason);
+      if (res?.error) {
+        notify({ message: res.error, tone: "error" });
+        return;
+      }
+      window.location.reload();
+    } catch {
+      notify({
+        message: isSuspended
+          ? "Error al reactivar la cuenta del usuario."
+          : "Error al suspender la cuenta del usuario.",
+        tone: "error",
+      });
+    }
   };
 
   const renderStatusBadge = (status: UserItem["status"]) => {

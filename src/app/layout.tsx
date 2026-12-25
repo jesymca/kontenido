@@ -3,6 +3,7 @@ import "./globals.css";
 import Navbar from "@/components/Navbar";
 import AntiDownloadProtection from "@/components/AntiDownloadProtection";
 import NavigationProgress from "@/components/NavigationProgress";
+import { UiFeedbackProvider } from "@/components/UiFeedbackProvider";
 import { auth } from "@/auth";
 
 function resolveSafeBaseUrl(): string {
@@ -142,22 +143,24 @@ export default async function RootLayout({
   return (
     <html lang="es">
       <body className="bg-slate-950 text-slate-100 antialiased min-h-screen flex flex-col">
-        {/* Barra superior de progreso instantáneo al cambiar de sección */}
-        <NavigationProgress />
+        <UiFeedbackProvider>
+          {/* Barra superior de progreso instantáneo al cambiar de sección */}
+          <NavigationProgress />
 
-        {/* Sistema de protección contra descargas no autorizadas */}
-        <AntiDownloadProtection isConsumer={isConsumer} canDownload={canDownload} />
+          {/* Sistema de protección contra descargas no autorizadas */}
+          <AntiDownloadProtection isConsumer={isConsumer} canDownload={canDownload} />
 
-        {/* Barra de navegación superior */}
-        <Navbar />
+          {/* Barra de navegación superior */}
+          <Navbar />
 
-        {/* Contenido de la página */}
-        <main className="flex-1">{children}</main>
+          {/* Contenido de la página */}
+          <main className="flex-1">{children}</main>
 
-        {/* Pie de página */}
-        <footer className="border-t border-slate-800 bg-slate-950/60 py-6 text-center text-xs text-slate-500">
-          <p>© {new Date().getFullYear()} KONTENIDO. Todos los derechos reservados. Pagos respaldados en KOIN.</p>
-        </footer>
+          {/* Pie de página */}
+          <footer className="border-t border-slate-800 bg-slate-950/60 py-6 text-center text-xs text-slate-500">
+            <p>© {new Date().getFullYear()} KONTENIDO. Todos los derechos reservados. Pagos respaldados en KOIN.</p>
+          </footer>
+        </UiFeedbackProvider>
       </body>
     </html>
   );

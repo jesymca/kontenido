@@ -20,6 +20,7 @@ import {
   Save,
 } from "lucide-react";
 import UserLevelBadge from "./UserLevelBadge";
+import { useUiFeedback } from "./UiFeedbackProvider";
 
 interface CreatorSummary {
   id: string;
@@ -38,6 +39,7 @@ interface Props {
 }
 
 export default function AdminCommissionsCrud({ initialRules, creators }: Props) {
+  const { notify, confirmDialog } = useUiFeedback();
   const [editingRule, setEditingRule] = useState<Partial<CreatorCommissionRule> | null>(null);
   const [loading, setLoading] = useState(false);
   const [savingCreatorId, setSavingCreatorId] = useState<string | null>(null);
@@ -50,29 +52,36 @@ export default function AdminCommissionsCrud({ initialRules, creators }: Props) 
     try {
       const res = await saveCreatorCommissionRuleAction(formData);
       if ((res as any).error) {
-        alert((res as any).error);
+        notify({ message: (res as any).error, tone: "error" });
         setLoading(false);
         return;
       }
       setEditingRule(null);
       window.location.reload();
     } catch {
-      alert("Error guardando el tramo de comisión.");
+      notify({ message: "Error guardando el tramo de comisión.", tone: "error" });
       setLoading(false);
     }
   };
 
   const handleDeleteRule = async (id: string, name: string) => {
-    if (!confirm(`¿Eliminar el tramo "${name}"?`)) return;
+    const confirmed = await confirmDialog({
+      title: "Eliminar tramo de comisión",
+      message: `¿Eliminar el tramo "${name}"?`,
+      confirmLabel: "Eliminar tramo",
+      cancelLabel: "Cancelar",
+      tone: "danger",
+    });
+    if (!confirmed) return;
     try {
       const res = await deleteCreatorCommissionRuleAction(id);
       if (res.error) {
-        alert(res.error);
+        notify({ message: res.error, tone: "error" });
         return;
       }
       window.location.reload();
     } catch {
-      alert("Error eliminando el tramo.");
+      notify({ message: "Error eliminando el tramo.", tone: "error" });
     }
   };
 
@@ -84,7 +93,7 @@ export default function AdminCommissionsCrud({ initialRules, creators }: Props) 
       await updateCreatorLevelDirectAction(formData);
       window.location.reload();
     } catch {
-      alert("Error actualizando el nivel de la creadora.");
+      notify({ message: "Error actualizando el nivel de la creadora.", tone: "error" });
       setSavingCreatorId(null);
     }
   };

@@ -4,6 +4,7 @@ import { useState } from "react";
 import { saveSubscriptionPlanAction, deleteSubscriptionPlanAction } from "@/actions/creator";
 import { validateNoExternalContact } from "@/lib/contentFilter";
 import { Plus, Trash2, Edit3, Calendar, Coins, Check, AlertCircle, Sparkles } from "lucide-react";
+import { useUiFeedback } from "./UiFeedbackProvider";
 
 interface Plan {
   id: string;
@@ -21,6 +22,7 @@ interface Props {
 }
 
 export default function CreatorPlansManager({ plans, managedCreatorId }: Props) {
+  const { notify, confirmDialog } = useUiFeedback();
   const [editingPlan, setEditingPlan] = useState<Partial<Plan> | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -71,12 +73,19 @@ export default function CreatorPlansManager({ plans, managedCreatorId }: Props) 
   };
 
   const handleDelete = async (planId: string) => {
-    if (!confirm("¿Deseas eliminar este plan de suscripción?")) return;
+    const confirmed = await confirmDialog({
+      title: "Eliminar plan de suscripción",
+      message: "¿Deseas eliminar este plan de suscripción?",
+      confirmLabel: "Eliminar plan",
+      cancelLabel: "Cancelar",
+      tone: "danger",
+    });
+    if (!confirmed) return;
     try {
       await deleteSubscriptionPlanAction(planId);
       window.location.reload();
-    } catch (err) {
-      alert("Error al eliminar plan.");
+    } catch {
+      notify({ message: "Error al eliminar plan.", tone: "error" });
     }
   };
 

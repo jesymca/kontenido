@@ -25,6 +25,7 @@ import {
 } from "@/actions/adminKomestible";
 import type { KomestibleConfig } from "@/actions/komestible";
 import { getCountryMeta } from "@/lib/countries";
+import { useUiFeedback } from "./UiFeedbackProvider";
 
 export interface AdminKomestiblePhotoItem {
   id: string;
@@ -82,6 +83,7 @@ export default function AdminKomestibleManager({
   matches,
   stats,
 }: Props) {
+  const { confirmDialog } = useUiFeedback();
   const [activeTab, setActiveTab] = useState<"config" | "photos" | "quotas" | "matches">("config");
   const [savingCfg, setSavingCfg] = useState(false);
   const [cfgSuccess, setCfgSuccess] = useState<string | null>(null);
@@ -108,8 +110,15 @@ export default function AdminKomestibleManager({
     photoId: string,
     action: "APPROVED" | "REJECTED" | "DELETE"
   ) => {
-    if (action === "DELETE" && !confirm("¿Eliminar permanentemente esta foto de KOMESTIBLE?")) {
-      return;
+    if (action === "DELETE") {
+      const confirmed = await confirmDialog({
+        title: "Eliminar foto de KOMESTIBLE",
+        message: "¿Eliminar permanentemente esta foto de KOMESTIBLE?",
+        confirmLabel: "Eliminar foto",
+        cancelLabel: "Cancelar",
+        tone: "danger",
+      });
+      if (!confirmed) return;
     }
     setBusyId(photoId);
     try {
@@ -132,7 +141,14 @@ export default function AdminKomestibleManager({
   };
 
   const handleResetLikes = async (userId: string, username: string) => {
-    if (!confirm(`¿Reiniciar todos los Likes usados en KOMESTIBLE para @${username}?`)) return;
+    const confirmed = await confirmDialog({
+      title: "Reiniciar Likes en KOMESTIBLE",
+      message: `¿Reiniciar todos los Likes usados en KOMESTIBLE para @${username}?`,
+      confirmLabel: "Reiniciar Likes",
+      cancelLabel: "Cancelar",
+      tone: "warning",
+    });
+    if (!confirmed) return;
     setBusyId(userId);
     try {
       await resetUserKomestibleLikesAction(userId);

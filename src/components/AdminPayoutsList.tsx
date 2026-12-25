@@ -6,6 +6,7 @@ import { Check, DollarSign, Wallet, Landmark, Smartphone, Coins, ArrowRight, Shi
 import { formatBs } from "@/lib/dolarapi";
 import { formatKoin } from "@/lib/utils";
 import { getCountryMeta, isVenezuelanUser } from "@/lib/countries";
+import { useUiFeedback } from "./UiFeedbackProvider";
 
 interface PaymentMethodItem {
   id: string;
@@ -57,6 +58,7 @@ interface Props {
  * Registra el Número de Transferencia y calcula el monto en Bolívares según la tasa paralelo.
  */
 export default function AdminPayoutsList({ payouts, paymentMethods }: Props) {
+  const { notify } = useUiFeedback();
   const [loadingId, setLoadingId] = useState<string | null>(null);
   const [activeModalPayout, setActiveModalPayout] = useState<PayoutItem | null>(null);
   const [rejectModalPayout, setRejectModalPayout] = useState<PayoutItem | null>(null);
@@ -73,14 +75,14 @@ export default function AdminPayoutsList({ payouts, paymentMethods }: Props) {
     try {
       const res = await processPayoutAction(formData);
       if (res.error) {
-        alert(res.error);
+        notify({ message: res.error, tone: "error" });
         setLoadingId(null);
         return;
       }
       setActiveModalPayout(null);
       window.location.reload();
-    } catch (err) {
-      alert("Error procesando pago.");
+    } catch {
+      notify({ message: "Error procesando pago.", tone: "error" });
       setLoadingId(null);
     }
   };
@@ -90,7 +92,10 @@ export default function AdminPayoutsList({ payouts, paymentMethods }: Props) {
     if (!rejectModalPayout) return;
     const cleanReason = rejectReason.trim();
     if (cleanReason.length < 3) {
-      alert("Ingresa un motivo de rechazo (mínimo 3 caracteres).");
+      notify({
+        message: "Ingresa un motivo de rechazo (mínimo 3 caracteres).",
+        tone: "error",
+      });
       return;
     }
 
@@ -98,7 +103,7 @@ export default function AdminPayoutsList({ payouts, paymentMethods }: Props) {
     try {
       const res = await rejectPayoutAction(rejectModalPayout.id, cleanReason);
       if (res.error) {
-        alert(res.error);
+        notify({ message: res.error, tone: "error" });
         setLoadingId(null);
         return;
       }
@@ -106,7 +111,7 @@ export default function AdminPayoutsList({ payouts, paymentMethods }: Props) {
       setRejectReason("");
       window.location.reload();
     } catch {
-      alert("Error rechazando retiro.");
+      notify({ message: "Error rechazando retiro.", tone: "error" });
       setLoadingId(null);
     }
   };

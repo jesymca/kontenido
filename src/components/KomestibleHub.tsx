@@ -22,6 +22,7 @@ import {
 } from "lucide-react";
 import KomestibleSwipeDeck from "@/components/KomestibleSwipeDeck";
 import MediaCaptureModal from "@/components/MediaCaptureModal";
+import { useUiFeedback } from "@/components/UiFeedbackProvider";
 import {
   getDiscoveryDeckAction,
   uploadKomestiblePhotoAction,
@@ -79,6 +80,7 @@ export default function KomestibleHub({
   pendingAdmirersCount,
 }: Props) {
   const router = useRouter();
+  const { notify, confirmDialog } = useUiFeedback();
   const [activeTab, setActiveTab] = useState<"discover" | "myphotos">("discover");
   const [quota, setQuota] = useState<LikeQuotaInfo>(initialQuota);
   const [deck, setDeck] = useState<KomestibleDeckCard[]>(initialDeck);
@@ -237,7 +239,14 @@ export default function KomestibleHub({
   };
 
   const handleDeletePhoto = async (photoId: string) => {
-    if (!confirm("¿Eliminar esta foto de KOMESTIBLE?")) return;
+    const confirmed = await confirmDialog({
+      title: "Eliminar foto de KOMESTIBLE",
+      message: "¿Eliminar esta foto de KOMESTIBLE?",
+      confirmLabel: "Eliminar foto",
+      cancelLabel: "Cancelar",
+      tone: "danger",
+    });
+    if (!confirmed) return;
     const res = await deleteKomestiblePhotoAction(photoId);
     if (res.success) {
       setMyPhotos((prev) => prev.filter((p) => p.id !== photoId));
@@ -245,18 +254,22 @@ export default function KomestibleHub({
   };
 
   const handlePromoteToCreator = async () => {
-    if (
-      !confirm(
-        "¿Deseas perfilar tu cuenta como Creadora de Contenido en KONTENIDO para monetizar con suscripciones y contenido exclusivo?"
-      )
-    ) {
+    const confirmed = await confirmDialog({
+      title: "Activar perfil de Creadora",
+      message:
+        "¿Deseas perfilar tu cuenta como Creadora de Contenido en KONTENIDO para monetizar con suscripciones y contenido exclusivo?",
+      confirmLabel: "Activar perfil de Creadora",
+      cancelLabel: "Cancelar",
+      tone: "emerald",
+    });
+    if (!confirmed) {
       return;
     }
     setPromoting(true);
     try {
       const res = await promoteToCreatorFromKomestibleAction();
       if (res.error) {
-        alert(res.error);
+        notify({ message: res.error, tone: "error" });
         setPromoting(false);
         return;
       }
@@ -266,7 +279,7 @@ export default function KomestibleHub({
         router.push("/panel");
       }
     } catch {
-      alert("Error al activar perfil de creadora.");
+      notify({ message: "Error al activar perfil de creadora.", tone: "error" });
       setPromoting(false);
     }
   };

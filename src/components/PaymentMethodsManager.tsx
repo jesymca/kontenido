@@ -4,6 +4,7 @@ import { useState } from "react";
 import { Landmark, Smartphone, Coins, Plus, Trash2, AlertCircle, Wallet } from "lucide-react";
 import { savePaymentMethodAction, deletePaymentMethodAction } from "@/actions/creator";
 import { USDT_NETWORKS } from "@/lib/countries";
+import { useUiFeedback } from "./UiFeedbackProvider";
 
 interface Bank {
   id: number;
@@ -40,6 +41,7 @@ export default function PaymentMethodsManager({
   existingMethods,
   isVenezuela = true,
 }: Props) {
+  const { confirmDialog, notify } = useUiFeedback();
   const [activeTab, setActiveTab] = useState<
     "BANK_TRANSFER" | "PAGOMOVIL" | "BINANCE" | "USDT_WALLET"
   >(isVenezuela ? "PAGOMOVIL" : "BINANCE");
@@ -73,9 +75,20 @@ export default function PaymentMethodsManager({
   };
 
   const handleDelete = async (id: string) => {
-    if (!confirm("¿Deseas eliminar este método de cobro?")) return;
-    await deletePaymentMethodAction(id);
-    window.location.reload();
+    const confirmed = await confirmDialog({
+      title: "Eliminar método de cobro",
+      message: "¿Deseas eliminar este método de cobro?",
+      confirmLabel: "Eliminar método",
+      cancelLabel: "Cancelar",
+      tone: "danger",
+    });
+    if (!confirmed) return;
+    try {
+      await deletePaymentMethodAction(id);
+      window.location.reload();
+    } catch {
+      notify({ message: "Error eliminando método de cobro.", tone: "error" });
+    }
   };
 
   return (

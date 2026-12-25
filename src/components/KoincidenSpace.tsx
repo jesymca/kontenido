@@ -22,6 +22,7 @@ import {
 } from "@/actions/komestible";
 import { getCountryMeta, getUserGenderMeta } from "@/lib/countries";
 import { validateNoExternalContact } from "@/lib/contentFilter";
+import { useUiFeedback } from "./UiFeedbackProvider";
 
 export interface KoincidenMatchItem {
   matchId: string;
@@ -68,6 +69,7 @@ export default function KoincidenSpace({
   initialMatchId = null,
   pendingAdmirersCount,
 }: Props) {
+  const { confirmDialog } = useUiFeedback();
   const [matches, setMatches] = useState<KoincidenMatchItem[]>(initialMatches);
   const [activeMatchId, setActiveMatchId] = useState<string | null>(
     initialMatchId && initialMatches.some((m) => m.matchId === initialMatchId)
@@ -180,7 +182,14 @@ export default function KoincidenSpace({
   };
 
   const handleUnmatch = async (matchId: string, displayName: string) => {
-    if (!confirm(`¿Seguro deseas deshacer tu KOINCIDEN con ${displayName}?`)) return;
+    const confirmed = await confirmDialog({
+      title: "Deshacer KOINCIDEN",
+      message: `¿Seguro deseas deshacer tu KOINCIDEN con ${displayName}?`,
+      confirmLabel: "Deshacer match",
+      cancelLabel: "Cancelar",
+      tone: "danger",
+    });
+    if (!confirmed) return;
     const res = await unmatchKoincidenAction(matchId);
     if (res.success) {
       const remaining = matches.filter((m) => m.matchId !== matchId);

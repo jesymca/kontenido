@@ -4,6 +4,7 @@ import { useState } from "react";
 import { saveVipMembershipAction, deleteVipMembershipAction } from "@/actions/admin";
 import { Plus, Edit2, Trash2, X, Star, Download, Check, Sparkles } from "lucide-react";
 import { cn, getVipBadgeClass } from "@/lib/utils";
+import { useUiFeedback } from "./UiFeedbackProvider";
 
 interface VipMembershipItem {
   id: string;
@@ -93,6 +94,7 @@ const VIP_PRESETS = [
  * Permite al Super Admin crear, modificar, previsualizar en vivo y eliminar membresías.
  */
 export default function AdminVipManager({ initialMemberships }: Props) {
+  const { notify, confirmDialog } = useUiFeedback();
   const [memberships, setMemberships] = useState(initialMemberships);
   const [editingItem, setEditingItem] = useState<VipMembershipItem | null>(null);
   const [isCreating, setIsCreating] = useState(false);
@@ -153,23 +155,34 @@ export default function AdminVipManager({ initialMemberships }: Props) {
     try {
       const res = await saveVipMembershipAction(formData);
       if (res.error) {
-        alert(res.error);
+        notify({ message: res.error, tone: "error" });
         setLoading(false);
         return;
       }
       setEditingItem(null);
       setIsCreating(false);
       window.location.reload();
-    } catch (e) {
-      alert("Error guardando membresía VIP.");
+    } catch {
+      notify({ message: "Error guardando membresía VIP.", tone: "error" });
       setLoading(false);
     }
   };
 
   const handleDelete = async (id: string, name: string) => {
-    if (!confirm(`¿Eliminar la membresía "${name}"?`)) return;
-    await deleteVipMembershipAction(id);
-    window.location.reload();
+    const confirmed = await confirmDialog({
+      title: "Eliminar membresía VIP",
+      message: `¿Eliminar la membresía "${name}"?`,
+      confirmLabel: "Eliminar membresía",
+      cancelLabel: "Cancelar",
+      tone: "danger",
+    });
+    if (!confirmed) return;
+    try {
+      await deleteVipMembershipAction(id);
+      window.location.reload();
+    } catch {
+      notify({ message: "Error eliminando membresía VIP.", tone: "error" });
+    }
   };
 
   return (

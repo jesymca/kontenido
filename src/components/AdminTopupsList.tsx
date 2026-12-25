@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { confirmTopupAction, rejectTopupAction } from "@/actions/admin";
 import { Check, X, Coins, ExternalLink, AlertCircle } from "lucide-react";
+import { useUiFeedback } from "./UiFeedbackProvider";
 
 interface TopupItem {
   id: string;
@@ -21,38 +22,59 @@ interface Props {
 }
 
 export default function AdminTopupsList({ transactions }: Props) {
+  const { notify, confirmDialog, promptDialog } = useUiFeedback();
   const [loadingId, setLoadingId] = useState<string | null>(null);
 
   const handleConfirm = async (id: string, username: string, amount: number) => {
-    if (!confirm(`¿Confirmar recepción de $${amount} USDT para @${username}? Se acreditarán ${amount} KOIN y se recalculará su nivel de usuario.`)) {
-      return;
-    }
+    const confirmed = await confirmDialog({
+      title: "Confirmar recarga USDT",
+      message: `¿Confirmar recepción de $${amount} USDT para @${username}? Se acreditarán ${amount} KOIN y se recalculará su nivel de usuario.`,
+      confirmLabel: "Aprobar y acreditar KOIN",
+      cancelLabel: "Cancelar",
+      tone: "emerald",
+    });
+    if (!confirmed) return;
 
     setLoadingId(id);
     try {
       const res = await confirmTopupAction(id);
       if (res.error) {
-        alert(res.error);
+        notify({ message: res.error, tone: "error" });
         setLoadingId(null);
         return;
       }
       window.location.reload();
-    } catch (e) {
-      alert("Error confirmando recarga.");
+    } catch {
+      notify({ message: "Error confirmando recarga.", tone: "error" });
       setLoadingId(null);
     }
   };
 
   const handleReject = async (id: string) => {
-    const reason = prompt("Ingresa el motivo del rechazo:", "TX Hash no encontrado en blockchain");
+    const reason = await promptDialog({
+      title: "Rechazar recarga USDT",
+      message: "Indica el motivo del rechazo para notificar al usuario.",
+      label: "Motivo del rechazo",
+      defaultValue: "TX Hash no encontrado en blockchain",
+      placeholder: "Ej: TX Hash no encontrado o monto incorrecto...",
+      confirmLabel: "Rechazar recarga",
+      cancelLabel: "Cancelar",
+      tone: "danger",
+      minLength: 3,
+    });
     if (!reason) return;
 
     setLoadingId(id);
     try {
-      await rejectTopupAction(id, reason);
+      const res = await rejectTopupAction(id, reason);
+      if (res?.error) {
+        notify({ message: res.error, tone: "error" });
+        setLoadingId(null);
+        return;
+      }
       window.location.reload();
-    } catch (e) {
-      alert("Error rechazando recarga.");
+    } catch {
+      notify({ message: "Error rechazando recarga.", tone: "error" });
       setLoadingId(null);
     }
   };
